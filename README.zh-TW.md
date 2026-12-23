@@ -54,6 +54,7 @@ pnpm 或 bun 建置前端、把兩者打包在一起，還能把結果匯出成 
 - **通知。** 專案可以把建置結果送到 Discord、Slack 或任何接收 JSON 的網址：失敗的附上診斷，成功的附上花了多久。
 - **發布到 Release。** 從 Git tag 建置成功後，檔案連同 SHA-256 與 SBOM 自動放到 GitHub 或 Gitea 的 Release；其他建置也能手動發布。
   新的 Release 預設是草稿，已發布的檔案不會被覆蓋。
+- **推送 image。** Docker image 用同樣的方式推送到 Docker Hub、GHCR、Gitea 或私有 registry，標籤是版本號，也可以同時更新 `latest`。
 - **重建更快。** 裝了 [ccache](https://ccache.dev/)，Nuitka 會重用沒變的 C 檔；同時進行的建置會分攤機器的核心。
 - **帳號、角色、權限。** JWT session 與 refresh token 輪替、角色與權限、登入歷史與稽核日誌。首次啟動時建立管理員。
 - **可長期無人值守。** 背景排程定期回收工作區與匯出 image 的磁碟空間，systemd unit 或 Docker 讓服務保持常駐。

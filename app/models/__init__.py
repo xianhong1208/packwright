@@ -12,6 +12,7 @@ from app.models.git_credential import GitCredential
 from app.models.project import Project
 from app.models.notification import ProjectNotification
 from app.models.release_target import ReleaseTarget
+from app.models.image_target import ImageTarget
 from app.models.api_token import ApiToken
 from app.models.hook import HookDelivery, ProjectHook
 from app.models.schedule import ProjectSchedule, ScheduleRun
@@ -30,6 +31,7 @@ __all__ = [
     "Project",
     "ProjectNotification",
     "ReleaseTarget",
+    "ImageTarget",
     "ApiToken",
     "ProjectHook",
     "HookDelivery",

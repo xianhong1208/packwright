@@ -135,6 +135,23 @@ settings. It need not be the repository the source comes from.
 
 Uploads run after the build, outside its slot, and the output is not cleaned up while they do. Stopping Packwright stops them.
 
+## Image registry
+
+A project can push the Docker images it builds to one image repository, set in the **Registry** tab of its settings.
+
+- **When.** As for releases: a passed build of a Git tag by itself (this can be turned off), any other passed image from its build's
+  page. A tag build that an override pointed at a different repository is not pushed by itself.
+- **What.** The image file the build exported, sent over the registry's HTTP API. The Docker host may have another image under that name
+  by then, or none; no `docker login` is involved.
+- **Tag.** The build's version, as on the Docker host; for a tag build without a version, the Git tag. By hand, any other.
+- **`latest`** is off by default. When it is on, a tag build moves it if its version is a release (`1.2.0`, not `1.3.0-rc1`) and the
+  registry has no newer one. The build's page says why it was left alone.
+- **A tag the registry has** is not replaced: with the same image it counts as pushed, with another one nothing is uploaded. Registries
+  have no way to write a tag only if it is absent, so a push from another tool in the same seconds can still get in between.
+- **When it fails,** the build stays passed and its page says why. A tag appears only once the whole image is there.
+
+Pushing unpacks the image next to the build outputs for as long as it takes: allow for the image's full size there.
+
 ## Docker images
 
 A backend or full-stack build with Docker on is compiled on the host first, and the image only copies

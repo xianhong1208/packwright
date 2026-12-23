@@ -13,6 +13,8 @@ import type {
   ForgeKind,
   ReleaseTarget,
   BuildRelease,
+  ImageTarget,
+  BuildImage,
   BuildStats,
   HistoryItem,
   TaskCreate,
@@ -387,6 +389,10 @@ export const taskApi = {
   getRelease: async (taskId: string): Promise<BuildRelease> => (await api.get<BuildRelease>(`/history/${taskId}/release`)).data,
   publishRelease: async (taskId: string, tag: string): Promise<BuildRelease> =>
     (await api.post<BuildRelease>(`/history/${taskId}/release`, { tag })).data,
+  /** Where a build's Docker image was, or can be, pushed. */
+  getImage: async (taskId: string): Promise<BuildImage> => (await api.get<BuildImage>(`/history/${taskId}/image`)).data,
+  pushImage: async (taskId: string, tag: string): Promise<BuildImage> =>
+    (await api.post<BuildImage>(`/history/${taskId}/image`, { tag })).data,
   /** SHA256SUMS, manifest.json or sbom.cdx.json: small files, so a blob is fine. */
   getBuildRecord: async (taskId: string, name: string): Promise<Blob> =>
     (await api.get<Blob>(`/history/${taskId}/records/${encodeURIComponent(name)}`, { responseType: 'blob' })).data,
@@ -434,6 +440,16 @@ export const projectApi = {
   },
   checkReleaseTarget: async (id: number): Promise<{ ok: boolean; error: string | null }> =>
     (await api.post<{ ok: boolean; error: string | null }>(`/projects/${id}/release-target/check`)).data,
+  imageTarget: async (id: number): Promise<ImageTarget | null> =>
+    (await api.get<ImageTarget | null>(`/projects/${id}/image-target`)).data,
+  setImageTarget: async (
+    id: number, body: { image: string; username: string; token?: string; on_tag: boolean; latest: boolean },
+  ): Promise<ImageTarget> => (await api.put<ImageTarget>(`/projects/${id}/image-target`, body)).data,
+  removeImageTarget: async (id: number): Promise<void> => {
+    await api.delete(`/projects/${id}/image-target`)
+  },
+  checkImageTarget: async (id: number): Promise<{ ok: boolean; error: string | null }> =>
+    (await api.post<{ ok: boolean; error: string | null }>(`/projects/${id}/image-target/check`)).data,
   hooks: async (id: number): Promise<ProjectHook[]> => (await api.get<ProjectHook[]>(`/projects/${id}/hooks`)).data,
   addHook: async (id: number, body: { provider: HookProvider; branches: string; tags: string }): Promise<CreatedProjectHook> =>
     (await api.post<CreatedProjectHook>(`/projects/${id}/hooks`, body)).data,

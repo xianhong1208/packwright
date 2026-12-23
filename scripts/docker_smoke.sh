@@ -10,6 +10,7 @@ set -euo pipefail
 IMAGE="${IMAGE:-packwright:smoke}"
 NAME=packwright-smoke
 VOLUME=packwright-smoke-data
+REGISTRY=packwright-smoke-registry
 PORT="${SMOKE_PORT:-5918}"
 BASE="http://127.0.0.1:$PORT"
 PASSWORD="smoke-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
@@ -21,7 +22,7 @@ cleanup() {
         echo "---- container log (last 200 lines) ----"
         docker logs --tail 200 "$NAME" 2>&1 || true
     fi
-    docker rm -f "$NAME" >/dev/null 2>&1 || true
+    docker rm -fv "$NAME" "$REGISTRY" >/dev/null 2>&1 || true
     docker volume rm "$VOLUME" >/dev/null 2>&1 || true
     # The builds wrote into the mounted folder as the container's uid 1000;
     # remove those files as root inside a container, or rm here is refused.
@@ -128,6 +129,41 @@ for name in SHA256SUMS manifest.json sbom.cdx.json; do
     curl -fsS "${AUTH[@]}" -o "$WORK/image/$name" "$BASE/api/history/$image/records/$name"
 done
 docker rmi -f packwright-smoke-hello:0.1.0 >/dev/null 2>&1 || true
+
+# Push that image to a real registry that wants a password, and run what Docker
+# pulls from it: the only check that what `docker save` writes here goes through.
+mkdir "$WORK/registry"
+docker run --rm --entrypoint python "$IMAGE" -c \
+    "import bcrypt,sys; print('ci:' + bcrypt.hashpw(sys.argv[1].encode(), bcrypt.gensalt(prefix=b'2a')).decode())" \
+    "$PASSWORD" > "$WORK/registry/htpasswd"
+docker run -d --name "$REGISTRY" -p 127.0.0.1:0:5000 -v "$WORK/registry:/auth:ro" \
+    -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=smoke -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
+    registry:3 >/dev/null
+inside="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$REGISTRY"):5000"
+outside="$(docker port "$REGISTRY" 5000/tcp | head -1)"
+for _ in $(seq 1 30); do
+    curl -s -o /dev/null "http://$outside/v2/" && break
+    sleep 1
+done
+project=$(curl -fsS "${AUTH[@]}" "$BASE/api/projects" | json "[p['id'] for p in d if p['name'] == 'hello'][0]")
+curl -fsS -X PUT "${AUTH[@]}" -H 'Content-Type: application/json' "$BASE/api/projects/$project/image-target" \
+    -d "{\"image\":\"http://$inside/team/hello\",\"username\":\"ci\",\"token\":\"$PASSWORD\"}" >/dev/null
+curl -fsS -X POST "${AUTH[@]}" -H 'Content-Type: application/json' "$BASE/api/history/$image/image" -d '{"tag":"0.1.0"}' >/dev/null
+for _ in $(seq 1 60); do
+    pushed=$(curl -fsS "${AUTH[@]}" "$BASE/api/history/$image/image")
+    [ "$(echo "$pushed" | json "d['pushing']")" = False ] && break
+    sleep 1
+done
+[ "$(echo "$pushed" | json "d['last']['ok']")" = True ] || { echo "the image was not pushed: $pushed" >&2; exit 1; }
+export DOCKER_CONFIG="$WORK/docker-config"   # not the login of whoever runs this
+echo "$PASSWORD" | docker login "$outside" -u ci --password-stdin >/dev/null 2>&1
+docker pull -q "$outside/team/hello@$(echo "$pushed" | json "d['last']['digest']")" >/dev/null
+docker pull -q "$outside/team/hello:0.1.0" >/dev/null
+unset DOCKER_CONFIG
+docker run --rm "$outside/team/hello:0.1.0" | grep -q '"hello": "packwright"'
+docker rmi -f "$outside/team/hello:0.1.0" >/dev/null 2>&1 || true
+docker rm -fv "$REGISTRY" >/dev/null
+echo "ok: the image pushed to a registry can be pulled and runs"
 (cd "$WORK/image" && sha256sum -c --strict --quiet SHA256SUMS)
 debs=$(json "sum(c.get('purl', '').startswith('pkg:deb/') for c in d['components'])" < "$WORK/image/sbom.cdx.json")
 [ "$debs" -gt 20 ] || { echo "the image's SBOM lists $debs Debian packages" >&2; cat "$WORK/image/manifest.json" >&2; exit 1; }

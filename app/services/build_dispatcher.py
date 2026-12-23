@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.task import BuildConfig, TaskStatus, ProjectType, SourceType
-from app.services import download_caches, notifications, releases
+from app.services import download_caches, image_push, notifications, releases
 from app.services.build_records import discard as discard_records
 from app.services.build_records import write_records
 from app.services.paths import safe_join
@@ -999,6 +999,7 @@ async def _run_in_slot(
         # After the clean-up above, which leaves the output, and before the trim,
         # which must not remove it while it is being published.
         await releases.publish_tag_build(task_id)
+        await image_push.push_tag_build(task_id)
         await _trim_artifacts(task_id)
 
 

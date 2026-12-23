@@ -76,6 +76,11 @@ class AuditAction(str, Enum):
     RELEASE_TARGET_DELETE = "release_target_delete"
     RELEASE_PUBLISH = "release_publish"
 
+    # Pushing an image to a registry
+    IMAGE_TARGET_SET = "image_target_set"
+    IMAGE_TARGET_DELETE = "image_target_delete"
+    IMAGE_PUSH = "image_push"
+
 
 class AuditStatus(str, Enum):
     """Audit log status values."""
@@ -98,6 +103,7 @@ class ResourceType(str, Enum):
     HOOK = "hook"
     SCHEDULE = "schedule"
     RELEASE_TARGET = "release_target"
+    IMAGE_TARGET = "image_target"
 
 
 async def log_action(

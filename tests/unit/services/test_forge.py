@@ -15,6 +15,7 @@ import pytest
 
 from app.services import forge
 from app.services.forge import Forge, ReleaseError, parse_repository
+from app.services.publishing import PublishError
 
 pytestmark = pytest.mark.unit
 
@@ -194,7 +195,7 @@ def test_tc_forge_008_stopping_ends_an_upload(server, files):
     stop = threading.Event()
     stop.set()
     url = "https://github.com/acme/shop" if server.kind == "github" else "https://git.example.com/acme/shop"
-    with pytest.raises(ReleaseError, match="was stopped"):
+    with pytest.raises(PublishError, match="was stopped"):
         Forge(parse_repository(server.kind, url), "t", stop).publish("v1.0.0", files, draft=False)
     assert server.releases == []
 
