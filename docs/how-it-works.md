@@ -105,6 +105,10 @@ only on the build's page. Scripts read them from `GET /api/history/{id}/records/
 | Frontend | The production dependencies in `node_modules`. The bundler may have dropped some of them. |
 | Docker image | Syft's scan of the image, for the system packages |
 
+Only the project's own dependencies are compiled in. Nuitka runs in an environment that holds nothing but Nuitka and
+zstandard: the `.venv-pyXYZ` for the target Python or, without one, an equivalent that Packwright creates in Nuitka's
+cache directory. zstandard itself is left out unless the project installs it.
+
 What a list does not cover is written in the SBOM, on the build's page and in the build log. If the files cannot be
 written, the build still succeeds and its page says why they are missing.
 

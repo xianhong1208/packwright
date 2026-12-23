@@ -72,8 +72,8 @@ cp .env.example .env                      # 選用;全部用預設值可以不�
 
 **各 Python 版本的 Nuitka 環境(建議)。** 編出來的執行檔與執行 Nuitka 的直譯器 ABI 綁定:專案的
 依賴是 3.12 編的,就要用 3.12 的 Nuitka 來編。`scripts/setup_nuitka_venvs.sh` 會建立
-`.venv-py312` / `.venv-py313` / `.venv-py314`,建置時依專案自動挑選;找不到對應版本時會退回服務
-自己的直譯器,並在首頁(**On the bench**)顯示環境降級的警告。
+`.venv-py312` / `.venv-py313` / `.venv-py314`,建置時依專案自動挑選;找不到對應版本時會改用服務
+自己的 Python 版本(在只有 Nuitka 的獨立環境裡執行,不會混入 Packwright 的套件),並在首頁(**On the bench**)顯示環境降級的警告。
 
 ```bash
 ./scripts/setup_nuitka_venvs.sh
@@ -994,7 +994,7 @@ gunzip -c packwright-<時間>.sql.gz | psql -h HOST -U USER -d DBNAME    # Postg
 私有網段位址預設被擋,把主機加進 `GIT_ALLOWED_HOSTS`。
 
 **首頁出現環境降級警告**
-某個 Python 版本沒有專用的 Nuitka 環境,選到它時會用服務自己的直譯器編譯,產物可能在執行時壞掉。
+某個 Python 版本沒有專用的 Nuitka 環境,選到它時會用服務自己的 Python 版本編譯,產物可能在執行時壞掉。
 執行 `scripts/setup_nuitka_venvs.sh`。
 
 **驗證失敗,說缺某個模組**

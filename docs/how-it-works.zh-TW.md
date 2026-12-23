@@ -103,6 +103,9 @@ Docker 建置下載到的就是 image 本身,所以這三個檔案只在建置�
 | 前端 | `node_modules` 裡的正式相依套件,其中有些可能已被打包工具移除 |
 | Docker image | 用 Syft 掃描 image,列出系統套件 |
 
+只有專案自己的相依套件會編譯進去。執行 Nuitka 的環境只有 Nuitka 和 zstandard:優先使用目標 Python 版本的
+`.venv-pyXYZ`,沒有的話,Packwright 會在 Nuitka 的快取目錄建立一個同樣的環境。zstandard 本身也不會編進程式,除非專案有安裝它。
+
 清單沒有涵蓋的部分,會寫在 SBOM、建置頁與建置日誌裡。如果這些檔案寫不出來,建置仍算成功,建置頁會說明原因。
 
 ## Docker image

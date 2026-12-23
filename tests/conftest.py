@@ -20,6 +20,7 @@ os.environ.update({
     "SETTINGS_ENCRYPTION_KEY": Fernet.generate_key().decode(),
     "GIT_WORKSPACE_DIR": os.path.join(_TMP, "workspace"),
     "DOCKER_IMAGES_DIR": os.path.join(_TMP, "docker_images"),
+    "NUITKA_CACHE_DIR": os.path.join(_TMP, "nuitka_cache"),
     "BUILD_RECORDS_DIR": os.path.join(_TMP, "build_records"),
     "BOOTSTRAP_ADMIN_USERNAME": "admin",
     "BOOTSTRAP_ADMIN_PASSWORD": "integration-admin-pass",
