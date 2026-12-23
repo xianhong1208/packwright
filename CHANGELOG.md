@@ -24,10 +24,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
 ### Fixed
 - Docker builds work in the Packwright Docker image. It had the Docker CLI without the buildx plugin, so every one
   failed with "BuildKit is enabled but the buildx component is missing". The image's CI check now runs one.
+- A build no longer compiles Packwright's own packages into the program (#53). Without a `.venv-pyXYZ` for the target
+  Python, Nuitka ran in Packwright's environment, and an import the project's `.venv` could not satisfy was taken
+  from there. It now runs in an environment that holds only Nuitka and zstandard, created on first use in Nuitka's
+  cache directory without a download. zstandard, which every toolchain has (the Docker image's too), is left out
+  unless the project installs it.
 - `es-toolkit` (used by the console's charts) is updated to 1.54.0 for GHSA-mc5p-3gj7-h877.
 - On a narrow screen, a long path in a build's preflight checks no longer runs out of its card.
 
 ### Upgrade notes
+- **Undeclared dependencies:** a program that worked only because Packwright happened to have a package it imports
+  now fails its smoke test with `No module named …`. Add the package to the project's dependencies.
 - **Downloads:** a build's archive now has three more files at its top level, beside the output directory. A script
   that expects exactly one entry there has to allow for them.
 - **Without the Docker image:** install [Syft](https://github.com/anchore/syft) on the service's `PATH` to list the

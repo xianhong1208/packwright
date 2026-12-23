@@ -12,9 +12,9 @@ import re
 import shutil
 import signal
 import tempfile
-import site
 import sys
 import time
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,7 +27,7 @@ from app.schemas.task import BuildConfig, PackMode
 from app.services.source_guard import SourceGuard
 from app.services.task_manager import task_manager
 from app.services.process_runner import run_step
-from app.services import build_records, compile_cache
+from app.services import build_records, compile_cache, nuitka_toolchain
 from app.services.ports import Listener, group_listeners, port_check
 from app.services.build_env import build_environment
 
@@ -252,24 +252,14 @@ def _normalize_top_level_entry(raw: str) -> str | None:
     return s if _MODULE_NAME_RE.fullmatch(s) else None
 
 
-def get_installed_packages(venv_path: Path | None = None) -> list[str]:
-    """Get list of installed third-party packages.
-
-    Args:
-        venv_path: Path to project's virtual environment. If provided,
-                   reads packages from there instead of system site-packages.
-    """
+def get_installed_packages(venv_path: Path) -> list[str]:
+    """The third-party packages installed in a project's virtual environment;
+    none when it has no virtual environment."""
     packages = set()
 
-    # Determine site-packages directories to scan
-    if venv_path and venv_path.exists():
-        # Find site-packages in the venv
-        site_packages_dirs = []
-        for pattern in ["lib/python*/site-packages", "Lib/site-packages"]:
-            site_packages_dirs.extend(venv_path.glob(pattern))
-    else:
-        # Fallback to system site-packages
-        site_packages_dirs = [Path(p) for p in site.getsitepackages()]
+    site_packages_dirs = []
+    for pattern in ["lib/python*/site-packages", "Lib/site-packages"]:
+        site_packages_dirs.extend(venv_path.glob(pattern))
 
     for sp_dir in site_packages_dirs:
         if not sp_dir.exists():
@@ -382,7 +372,8 @@ def find_nuitka_python(version: str) -> tuple[str, bool]:
     mismatch breaks native extensions (.so) at runtime with
     ModuleNotFoundError. Prefer the dedicated per-version venv
     (.venv-py312/313/314, see scripts/setup_nuitka_venvs.sh); fall back to
-    this service's interpreter only when no matching venv exists.
+    this service's interpreter only when no matching venv exists; the build then
+    runs that Python in an environment of its own (nuitka_toolchain).
     """
     compact = version.replace(".", "")
     candidate = _APP_ROOT / f".venv-py{compact}" / "bin" / "python"
@@ -1242,6 +1233,7 @@ def build_nuitka_command(
     lazy_packages: list[str],
     stdlib: StdlibSelection | None,
     installed_packages: list[str],
+    toolchain_only: Collection[str] = (),
     version_file: Path | None = None,
     sbom_report: Path | None = None,
 ) -> NuitkaPlan:
@@ -1372,14 +1364,23 @@ def build_nuitka_command(
         cmd.append(f"--nofollow-import-to={pkg}.*")
         nofollowed = True
     if nofollowed:
+        log.append("Excluded packages load from libs/ (excluded-module-usage guard off)")
+    for pkg in toolchain_only:
+        if f"--include-package={pkg}" in cmd:
+            continue  # asked for by name
+        cmd.append(f"--nofollow-import-to={pkg}")
+        cmd.append(f"--nofollow-import-to={pkg}.*")
+        nofollowed = True
+        log.append(f"Left out {pkg}: it is part of Packwright's toolchain and the project does not install it")
+    if nofollowed:
         # Nuitka 4 compiles a loader into the program that raises ImportError
         # ("actively excluded from Nuitka compilation") for every module it was
         # told not to follow, and it sits on sys.meta_path ahead of the libs/
         # directory External mode puts on sys.path. Left on, every External
         # build of a project with a dependency compiled and then failed on its
-        # first import. libs/ is where those modules are meant to come from.
+        # first import. libs/ is where those modules are meant to come from, and a
+        # package only the toolchain has should be missing the ordinary way.
         cmd.append("--no-deployment-flag=excluded-module-usage")
-        log.append("Excluded packages load from libs/ (excluded-module-usage guard off)")
 
     # Optimization / diagnostics options
     if not config.enable_anti_bloat:
@@ -1538,6 +1539,14 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
                 "run scripts/setup_nuitka_venvs.sh.",
             )
 
+        if nuitka_python == sys.executable:
+            # Never in Packwright's own environment: Nuitka would compile its packages in.
+            cache_env = compile_cache.build_environment(build_environment(), settings.nuitka_cache_dir)
+            nuitka_python = await asyncio.to_thread(
+                nuitka_toolchain.isolated_python, compile_cache.nuitka_cache_dir(cache_env)
+            )
+            await task_manager.append_log(task_id, f"Running Nuitka in an environment of its own: {nuitka_python}")
+
         # Check target project's Python version (for reference/logging)
         target_python = find_target_python(target_version, project_path)
         venv_exists = (project_path / ".venv").exists()
@@ -1654,6 +1663,7 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
         version_dir = Path(tempfile.mkdtemp(prefix="packwright-version-")) if config.version else None
         if version_dir is not None:
             (version_dir / "VERSION").write_text(config.version + "\n", encoding="utf-8")
+        project_packages = get_installed_packages(project_path / ".venv")
         plan = build_nuitka_command(
             config,
             nuitka_python=nuitka_python,
@@ -1665,7 +1675,8 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
             debug=settings.debug,
             lazy_packages=detect_lazy_packages(project_path) if config.pack_mode == PackMode.FULL else [],
             stdlib=await select_stdlib(nuitka_python, project_path) if external else None,
-            installed_packages=get_installed_packages(project_path / ".venv") if external else [],
+            installed_packages=project_packages if external else [],
+            toolchain_only=[p for p in nuitka_toolchain.TOOLCHAIN_PACKAGES if p not in project_packages],
             version_file=version_dir / "VERSION" if version_dir is not None else None,
             sbom_report=build_records.report_path(task_id),
         )

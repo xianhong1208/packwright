@@ -55,6 +55,7 @@ def preview_commands(config: BuildConfig) -> dict:
         )
         steps.append({"stage": "Compile with Nuitka", "command": shlex.join(plan.cmd)})
         notes.append("The build runs this with the Python that matches the project's .venv.")
+        notes.append("The build also leaves out zstandard, which comes with Nuitka's environment, unless the project installs it.")
         if config.pack_mode == PackMode.EXTERNAL:
             notes.append(
                 "In External mode the build also leaves out the packages installed in the .venv (they are "
