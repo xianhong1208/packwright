@@ -86,3 +86,22 @@ def legacy_docker_export_path(image_name: str) -> Path:
 
     safe_name = re.sub(r"[^a-zA-Z0-9_.-]", "_", image_name)
     return Path(get_settings().docker_images_dir) / f"{safe_name}.tar.gz"
+
+
+def download_name(base: str, version: str | None) -> str:
+    """The downloaded archive's name: the output's name and the version it was built
+    as ("shop-1.2.0"), so two versions saved side by side are told apart. A name that
+    already carries the version (an image tagged with it) does not get it twice."""
+    name = re.sub(r"[^a-zA-Z0-9_.-]", "_", base)
+    if version:
+        safe = re.sub(r"[^a-zA-Z0-9_.-]", "_", version)
+        if safe not in name:
+            name = f"{name}-{safe}"
+    return name
+
+
+def build_records_dir(task_id: str) -> Path:
+    """Where a build's SHA256SUMS, manifest and SBOM are kept (see build_records.py)."""
+    from app.config import get_settings
+
+    return Path(get_settings().build_records_dir).resolve() / task_id

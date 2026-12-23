@@ -6,12 +6,32 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
 
 ## [Unreleased]
 
+### Added
+- Every successful build comes with `SHA256SUMS`, `manifest.json` and a CycloneDX 1.6 SBOM, `sbom.cdx.json` (#7).
+  They are in the download beside the output directory (never inside it, so a published frontend does not expose
+  them) and on the build's page; `GET /api/history/{id}/records/{name}` serves them, also to API tokens with
+  `builds:read`. The SBOM lists the packages Nuitka compiled in (from its report), those shipped in `libs/`, the
+  frontend's production dependencies and, for Docker builds, the image's system packages. What it does not cover is
+  said in the file, in the log and on the page. The files are kept in `BUILD_RECORDS_DIR` (`data/build_records`) and
+  stay after the output has expired. If they cannot be written, the build still succeeds.
+- The Docker image includes Syft 1.58.0 (about 93 MB) for the SBOM of Docker builds.
+
 ### Changed
 - The last Build Center names are gone. The default SQLite file is `data/packwright.db`, the default PostgreSQL
   database (`DB_*` form) is `packwright`, SQLite backups are named `packwright-<time>.sqlite.gz`, and a
   smoke-tested binary receives only `PACKWRIGHT_SMOKE_TEST=1` (no more `BUILD_CENTER_SMOKE_TEST`).
 
+### Fixed
+- Docker builds work in the Packwright Docker image. It had the Docker CLI without the buildx plugin, so every one
+  failed with "BuildKit is enabled but the buildx component is missing". The image's CI check now runs one.
+- `es-toolkit` (used by the console's charts) is updated to 1.54.0 for GHSA-mc5p-3gj7-h877.
+- On a narrow screen, a long path in a build's preflight checks no longer runs out of its card.
+
 ### Upgrade notes
+- **Downloads:** a build's archive now has three more files at its top level, beside the output directory. A script
+  that expects exactly one entry there has to allow for them.
+- **Without the Docker image:** install [Syft](https://github.com/anchore/syft) on the service's `PATH` to list the
+  system packages of Docker builds.
 - **SQLite (the default):** on the first start, when `DATABASE_URL` and `DB_HOST` are unset, `data/packwright.db`
   does not exist and `data/build_center.db` does, the old file is renamed to the new name together with its
   `-wal` / `-shm` / `-journal` files, before anything opens it, and the log says so once. If both files exist the

@@ -73,6 +73,7 @@ TOKEN_ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/api/history/export"): "builds:read",
     ("GET", "/api/history/{task_id}"): "builds:read",
     ("GET", "/api/history/{task_id}/download"): "builds:read",
+    ("GET", "/api/history/{task_id}/records/{name}"): "builds:read",
     ("WS", "/ws/tasks"): "builds:read",
     ("WS", "/ws/tasks/{task_id}"): "builds:read",
     ("POST", "/api/tasks"): "builds:write",

@@ -5,7 +5,6 @@ import csv
 import logging
 import io
 import os
-import re
 import tarfile
 import threading
 from datetime import datetime
@@ -36,7 +35,9 @@ from app.services.auth import (
     create_download_ticket,
     decode_download_ticket,
 )
+from app.services import build_records
 from app.services.build_dispatcher import start_build_task
+from app.services.paths import download_name
 from app.services.task_manager import task_manager
 from app.services.permission import (
     get_current_user,
@@ -841,18 +842,6 @@ async def get_task_logs(
     return {"task_id": task_id, "logs": logs}
 
 
-def _download_name(base: str, version: str | None) -> str:
-    """The downloaded archive's name: the output's name and the version it was built
-    as ("shop-1.2.0"), so two versions saved side by side are told apart. A name that
-    already carries the version (an image tagged with it) does not get it twice."""
-    name = re.sub(r"[^a-zA-Z0-9_.-]", "_", base)
-    if version:
-        safe = re.sub(r"[^a-zA-Z0-9_.-]", "_", version)
-        if safe not in name:
-            name = f"{name}-{safe}"
-    return name
-
-
 def _result_summary(raw_result: dict | None) -> BuildResult | None:
     """The part of a build's result a list row shows: output size, smoke test,
     failed stage and the first diagnosis.
@@ -1263,7 +1252,7 @@ def _serve_task_output(task) -> Response:
             raise HTTPException(status_code=404, detail="Docker image export not found")
 
         # Use docker_image_name for download filename, fallback to project name
-        dl_name = _download_name(config.get("docker_image_name", "") or task.project_name, task.version)
+        dl_name = download_name(config.get("docker_image_name", "") or task.project_name, task.version)
         return FileResponse(
             path=image_file,
             media_type="application/gzip",
@@ -1292,9 +1281,10 @@ def _serve_task_output(task) -> Response:
     # chunks to the event loop through a small bounded queue (natural backpressure
     # — the worker parks when the queue is full, so we never buffer the whole
     # archive in RAM).
-    dl_name = _download_name(config.get("output_name", "") or task.project_name, task.version)
+    dl_name = download_name(config.get("output_name", "") or task.project_name, task.version)
     src_dir = str(output_path)
     arcname = output_dir_name
+    records = build_records.existing(task.task_id)
 
     async def stream_targz() -> AsyncIterator[bytes]:
         loop = asyncio.get_running_loop()
@@ -1331,6 +1321,10 @@ def _serve_task_output(task) -> Response:
                     fileobj=_QueueWriter(), mode="w|gz", compresslevel=1
                 ) as tar:
                     tar.add(src_dir, arcname=arcname)
+                    # Beside the output directory, so `sha256sum -c SHA256SUMS`
+                    # works where the archive was unpacked.
+                    for record in records:
+                        tar.add(record, arcname=record.name)
             except BaseException as exc:  # surface the error to the consumer
                 sentinel = exc
             asyncio.run_coroutine_threadsafe(chunks.put(sentinel), loop)
@@ -1366,6 +1360,33 @@ def _serve_task_output(task) -> Response:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.get("/history/{task_id}/records/{name}")
+async def download_build_record(
+    task_id: str,
+    name: build_records.RecordName,
+    db: DB,
+    current_user: AuthUser,
+    _: None = Depends(require_any_permission(PermissionCode.HISTORY_VIEW_OWN, PermissionCode.HISTORY_VIEW_ALL)),
+) -> Response:
+    """One of a build's record files: SHA256SUMS, manifest.json or sbom.cdx.json.
+
+    Still served after the output itself has expired.
+    """
+    task = await task_manager.get_history_task(db, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if not current_user.has_permission(PermissionCode.HISTORY_VIEW_ALL):
+        if task.user_name != current_user.username:
+            raise HTTPException(status_code=403, detail="Access denied")
+
+    # From the stored row's id, not the URL: only a real build's folder is read.
+    path = next((p for p in build_records.existing(task.task_id) if p.name == name), None)
+    if path is None:
+        raise HTTPException(status_code=404, detail=f"This build has no {name}")
+    media_type = "text/plain" if name == build_records.SUMS else "application/json"
+    return FileResponse(path=path, media_type=media_type, filename=name)
 
 
 @router.delete("/history/{task_id}/workspace")

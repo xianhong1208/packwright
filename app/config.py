@@ -311,6 +311,10 @@ class Settings(BaseSettings):
     docker_images_cleanup_enabled: bool = True
     docker_images_ttl_days: int = 30
 
+    # Each build's SHA256SUMS, manifest and SBOM (build_records.py). Never swept:
+    # they say what an old release was made of after its output has expired.
+    build_records_dir: str = "./data/build_records"
+
     @property
     def uv_binary(self) -> str:
         """Absolute path to uv: the configured value, else the one found on PATH."""

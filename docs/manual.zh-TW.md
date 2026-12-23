@@ -581,6 +581,9 @@ Queued → Config → Preflight → Compile → Bundle → Verify
   **工作區被清掉後就無法下載**:成功建置預設保留 `WORKSPACE_SUCCESS_TTL_DAYS`(7 天)。
   這個版本以前的本機建置沒有另存,仍從專案的輸出目錄打包。
 - 腳本可以直接呼叫 `GET /api/history/{id}/download`(帶 `Authorization` header)。
+- 每次成功的建置都附有 `SHA256SUMS`、`manifest.json` 與 SBOM(`sbom.cdx.json`)。非 Docker 的壓縮檔裡就有,放在輸出目錄旁邊;
+  也可以在建置頁的 **Checksums and SBOM** 單獨下載,產物過期後仍然保留。
+  內容見[運作方式](how-it-works.zh-TW.md#校驗碼manifest-與-sbom)。
 
 ---
 
@@ -669,7 +672,7 @@ docker run --rm --env-file .env my-service:latest
 
   | 範圍 | 可以用的端點 |
   |---|---|
-  | `builds:read` | `GET /api/tasks`、`/api/tasks/{id}`、`/api/tasks/{id}/logs`、`/api/history`、`/api/history/{id}`、`/api/history/versions`、`/api/history/export`、`/api/history/{id}/download`,WebSocket `/ws/tasks`、`/ws/tasks/{id}` |
+  | `builds:read` | `GET /api/tasks`、`/api/tasks/{id}`、`/api/tasks/{id}/logs`、`/api/history`、`/api/history/{id}`、`/api/history/versions`、`/api/history/export`、`/api/history/{id}/download`、`/api/history/{id}/records/{name}`,WebSocket `/ws/tasks`、`/ws/tasks/{id}` |
   | `builds:write` | `POST /api/tasks`、`DELETE /api/tasks/{id}`(取消)、`POST /api/projects/{id}/builds` |
   | `projects:read` | `GET /api/projects`、`/api/projects/{id}` |
 
@@ -785,7 +788,8 @@ new WebSocket(url, ['bearer', accessToken])
 data/
 ├── packwright.db       # SQLite 資料庫(使用者、角色、建置紀錄、Git 憑證)
 ├── workspace/          # Git 模式每個建置一個目錄
-└── docker_images/      # 匯出的 image,<task-id>.tar.gz
+├── docker_images/      # 匯出的 image,<task-id>.tar.gz
+└── build_records/      # 每個建置的 SHA256SUMS、manifest 與 SBOM
 ```
 
 可以用 `DATABASE_URL`、`GIT_WORKSPACE_DIR`、`DOCKER_IMAGES_DIR` 搬到其他磁碟(見[運作方式](how-it-works.zh-TW.md#儲存與資料)的
@@ -882,6 +886,7 @@ gunzip -c packwright-<時間>.sql.gz | psql -h HOST -U USER -d DBNAME    # Postg
 | POST | `/api/history/{id}/download-ticket` | `history:view_own / history:view_all` | 換取下載票證 |
 | GET | `/api/download/{ticket}` | 票證 | 下載產物(瀏覽器用) |
 | GET | `/api/history/{id}/download` | `history:view_own / history:view_all` | 下載產物(header 認證,腳本用) |
+| GET | `/api/history/{id}/records/{name}` | `history:view_own / history:view_all` | 下載 `SHA256SUMS`、`manifest.json` 或 `sbom.cdx.json` |
 | DELETE | `/api/history/{id}/workspace` | 同上 | 手動刪除 Git 建置的工作區 |
 
 ### 精靈輔助 `/api`

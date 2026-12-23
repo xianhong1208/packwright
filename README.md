@@ -41,6 +41,9 @@ what comes next.
   project's page lists its versions and builds a new one in one dialog; the version is read from the Git
   tag, `pyproject.toml` or `package.json`, names the download, tags the Docker image and is written into
   a `VERSION` file. Projects are shared by everyone who may build.
+- **Checksums, a manifest and an SBOM with every build.** `SHA256SUMS`, what was built from which commit, and a
+  CycloneDX list of what is in the output: the packages Nuitka compiled in, the frontend's, and the system packages
+  of a Docker image. They stay on the build's page after the output has expired.
 - **Local path or Git URL sources.** Git mode resolves the branch or tag to one commit, checks out
   exactly that commit (recorded with the build and shown next to it), bootstraps a `.venv` with
   `uv sync`, builds, and cleans the workspace afterwards. URLs are validated against SSRF, subprocesses

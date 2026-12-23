@@ -56,7 +56,8 @@ Packwright writes everything under a single `data/` directory. By default these 
 data/
 ├── packwright.db       # SQLite database (users, roles, history, Git credentials)
 ├── workspace/          # one dir per build: clone, .venv, and the compiled output
-└── docker_images/      # exported Docker images, as <task-id>.tar.gz
+├── docker_images/      # exported Docker images, as <task-id>.tar.gz
+└── build_records/      # one dir per build: SHA256SUMS, manifest.json, sbom.cdx.json
 ```
 
 **Where a finished build ends up:**
@@ -83,6 +84,29 @@ Put `GIT_WORKSPACE_DIR` on the same filesystem as `BOOTSTRAP_UV_CACHE_DIR` so `u
 | `DOCKER_IMAGES_TTL_DAYS` | `30` | Exported image tarballs. |
 
 On a successful build the workspace is also trimmed automatically: a non-Docker build's workspace is shrunk to just its output (dropping the clone, `.venv` and `.git`), and a Docker build's workspace is deleted outright since the image tarball already holds the result.
+
+## Checksums, manifest and SBOM
+
+Every successful build gets three files. They are in the download, beside the output directory, and on the build's
+page, where they stay after the output has expired. A Docker build's download is the image itself, so there they are
+only on the build's page. Scripts read them from `GET /api/history/{id}/records/{name}`.
+
+- **`SHA256SUMS`** lists every file in the archive, or the exported image. Run `sha256sum -c SHA256SUMS` where you
+  unpacked it.
+- **`manifest.json`** says what was built and from what: project, version, Git URL, ref and commit, what started the
+  build, the pack mode and the tool versions. It holds no environment values and no paths of the build server.
+- **`sbom.cdx.json`** is a CycloneDX 1.6 SBOM. Scanners find almost nothing in a compiled binary, so the list comes
+  from the build:
+
+| Part | Where the list comes from |
+|---|---|
+| Compiled into the binary | Nuitka's compilation report |
+| `libs/` or the `.dist` folder (External mode) | The package metadata copied there |
+| Frontend | The production dependencies in `node_modules`. The bundler may have dropped some of them. |
+| Docker image | Syft's scan of the image, for the system packages |
+
+What a list does not cover is written in the SBOM, on the build's page and in the build log. If the files cannot be
+written, the build still succeeds and its page says why they are missing.
 
 ## Docker images
 

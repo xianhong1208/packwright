@@ -282,7 +282,7 @@ export default function HistoryDetail() {
         />
       )}
 
-      <BuildResultPanel result={record.result} />
+      <BuildResultPanel result={record.result} taskId={record.task_id} />
 
       {/* Full build log (when still available in memory) — the focus. */}
       {logs.length > 0 && (
