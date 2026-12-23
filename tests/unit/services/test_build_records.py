@@ -50,19 +50,26 @@ def build(mocker, tmp_path):
 @pytest.mark.unit
 @pytest.mark.asyncio
 async def test_tc_rec_001_sums_verify_where_the_archive_is_unpacked(build, tmp_path):
-    """TC-REC-001: sha256sum itself accepts the file, odd names included, and it covers
-    every output file plus the manifest and SBOM."""
-    (tmp_path / "dist" / "odd\nname\\.txt").write_text("odd")
+    """TC-REC-001: sha256sum itself accepts the file, and it covers every output file
+    plus the manifest and SBOM; a link has no content of its own to sum."""
     (tmp_path / "dist" / "link").symlink_to("index.html")
     folder, result, _ = await build()
     for name in build_records.FILES:
         (tmp_path / name).write_bytes((folder / name).read_bytes())
     check = subprocess.run(["sha256sum", "-c", "--strict", "SHA256SUMS"], cwd=tmp_path, capture_output=True, text=True)
     assert check.returncode == 0, check.stderr
-    assert check.stdout.count(": OK") == 5
+    assert check.stdout.count(": OK") == 4
     assert result["files"] == ["SHA256SUMS", "manifest.json", "sbom.cdx.json"] and result["error"] is None
     assert sorted(p.name for p in folder.iterdir()) == sorted(build_records.FILES)
     assert not (tmp_path / "dist" / "sbom.cdx.json").exists()
+
+
+@pytest.mark.unit
+def test_tc_rec_008_a_name_cannot_forge_a_line():
+    """TC-REC-008: a newline or backslash is written as GNU sha256sum writes it (checked
+    against 9.4; the sha256sum of Ubuntu 26.04 does not read such lines back)."""
+    assert build_records.sums_line("ab", "dist/odd\nname\\.txt") == "\\ab  dist/odd\\nname\\\\.txt\n"
+    assert build_records.sums_line("ab", "dist/a b.txt") == "ab  dist/a b.txt\n"
 
 
 @pytest.mark.unit

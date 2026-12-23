@@ -22,6 +22,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
   smoke-tested binary receives only `PACKWRIGHT_SMOKE_TEST=1` (no more `BUILD_CENTER_SMOKE_TEST`).
 
 ### Fixed
+- Docker builds work in the Packwright Docker image. It had the Docker CLI without the buildx plugin, so every one
+  failed with "BuildKit is enabled but the buildx component is missing". The image's CI check now runs one.
+- `es-toolkit` (used by the console's charts) is updated to 1.54.0 for GHSA-mc5p-3gj7-h877.
 - On a narrow screen, a long path in a build's preflight checks no longer runs out of its card.
 
 ### Upgrade notes

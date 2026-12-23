@@ -44,6 +44,8 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack \
  && corepack enable
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+# Docker builds run with BuildKit, which the CLI refuses without its buildx plugin.
+COPY --from=dockercli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
 COPY --from=uv /uv /uvx /usr/local/bin/
 COPY --from=syft /syft /usr/local/bin/syft
 
