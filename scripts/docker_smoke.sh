@@ -58,6 +58,8 @@ start() {
     docker run -d --name "$NAME" -p "127.0.0.1:$PORT:5018" \
         -v "$VOLUME:/data" -v "$WORK/projects:/srv/projects" \
         -e BOOTSTRAP_ADMIN_PASSWORD="$PASSWORD" -e LOCAL_SOURCE_ROOTS=/srv/projects \
+        -v /var/run/docker.sock:/var/run/docker.sock \
+        --group-add "$(stat -c %g /var/run/docker.sock)" \
         "$IMAGE" >/dev/null
     for _ in $(seq 1 90); do
         if curl -fsS "$BASE/health" >/dev/null 2>&1; then return 0; fi
@@ -81,11 +83,11 @@ cache=$(curl -fsS "${AUTH[@]}" "$BASE/api/monitoring/compile-cache")
 [ "$(echo "$cache" | json "d['enabled']")" = "True" ] || { echo "compile cache is off: $cache" >&2; exit 1; }
 echo "ok: compile cache on, store in $(echo "$cache" | json "d['directory']")"
 
-build() {
+build() {   # build [more config fields, as JSON starting with a comma]
     local body id status
     body='{"project_name":"hello","config":{"project_name":"hello","project_type":"backend_only",
       "source_type":"local","project_path":"/srv/projects/hello","entry_point":"main.py",
-      "python_version":"auto","pack_mode":"external","onefile":true,"verify_after_build":true}}'
+      "python_version":"auto","pack_mode":"external","onefile":true,"verify_after_build":true'"${1:-}"'}}'
     id=$(curl -fsS -X POST "${AUTH[@]}" -H 'Content-Type: application/json' "$BASE/api/tasks" -d "$body" | json "d['id']")
     for _ in $(seq 1 600); do
         status=$(curl -fsS "${AUTH[@]}" "$BASE/api/tasks/$id" | json "d['status'].lower()")
@@ -109,6 +111,27 @@ second=$(build)
 hits=$(curl -fsS "${AUTH[@]}" "$BASE/api/history/$second" | json "(d['result'].get('compile_cache') or {}).get('hits', 0)")
 [ "$hits" -gt 0 ] || { echo "the rebuild reused no C files" >&2; exit 1; }
 echo "ok: rebuild reused $hits C files from the compile cache"
+
+# Every build's archive verifies where it is unpacked.
+mkdir "$WORK/unpacked"
+curl -fsS "${AUTH[@]}" "$BASE/api/history/$first/download" | tar -xz -C "$WORK/unpacked"
+(cd "$WORK/unpacked" && sha256sum -c --strict --quiet SHA256SUMS)
+json "[c['purl'] for c in d['components'] if c['name'] == 'python'][0]" < "$WORK/unpacked/sbom.cdx.json" >/dev/null
+echo "ok: the download's SHA256SUMS verifies and its SBOM names the interpreter"
+
+# A Docker build: the exported image matches its sum, and Syft (in this image)
+# read the built image from the Docker daemon.
+image=$(build ',"version":"0.1.0","docker_enabled":true,"docker_image_name":"packwright-smoke-hello"')
+mkdir "$WORK/image"
+(cd "$WORK/image" && curl -fsSOJ "${AUTH[@]}" "$BASE/api/history/$image/download")
+for name in SHA256SUMS manifest.json sbom.cdx.json; do
+    curl -fsS "${AUTH[@]}" -o "$WORK/image/$name" "$BASE/api/history/$image/records/$name"
+done
+docker rmi -f packwright-smoke-hello:0.1.0 >/dev/null 2>&1 || true
+(cd "$WORK/image" && sha256sum -c --strict --quiet SHA256SUMS)
+debs=$(json "sum(c.get('purl', '').startswith('pkg:deb/') for c in d['components'])" < "$WORK/image/sbom.cdx.json")
+[ "$debs" -gt 20 ] || { echo "the image's SBOM lists $debs Debian packages" >&2; cat "$WORK/image/manifest.json" >&2; exit 1; }
+echo "ok: the image matches its checksum and its SBOM lists $debs Debian packages"
 
 # Recreate the container on the same volume: builds, the database and the
 # generated session secret must survive, or every upgrade signs everyone out.

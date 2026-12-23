@@ -13,6 +13,7 @@ import pytest
 
 from app.schemas.task import BuildConfig, BuildResult, ProjectType, TaskStatus
 from app.services import build_dispatcher
+from app.services.build_records import report_path
 
 
 @pytest.mark.unit
@@ -46,7 +47,12 @@ async def test_tc_fail_037_the_stored_preflight_reaches_the_diagnosis(mocker, tm
 
     mocker.patch.object(build_dispatcher, "_project_turn", turn)
     config = BuildConfig(project_type=ProjectType.BACKEND_ONLY, project_path=str(tmp_path))
+    left_over = report_path("t-21")
+    left_over.write_text("<report/>")
     await build_dispatcher.start_build_task("t-21", config)
+
+    # What the compile left for the SBOM goes too: nothing else ever removes it.
+    assert not left_over.parent.exists()
 
     report = merge.await_args.args[1]
     assert report["diagnosis"][0]["problem"] == "The project has no .venv, so its packages were not bundled"

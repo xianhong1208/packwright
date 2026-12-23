@@ -27,7 +27,7 @@ from app.schemas.task import BuildConfig, PackMode
 from app.services.source_guard import SourceGuard
 from app.services.task_manager import task_manager
 from app.services.process_runner import run_step
-from app.services import compile_cache
+from app.services import build_records, compile_cache
 from app.services.ports import Listener, group_listeners, port_check
 from app.services.build_env import build_environment
 
@@ -1243,6 +1243,7 @@ def build_nuitka_command(
     stdlib: StdlibSelection | None,
     installed_packages: list[str],
     version_file: Path | None = None,
+    sbom_report: Path | None = None,
 ) -> NuitkaPlan:
     """The Nuitka command line for a build, and the log lines explaining it.
 
@@ -1391,6 +1392,10 @@ def build_nuitka_command(
         report_file = output_dir / "nuitka-report.xml"
         cmd.append(f"--report={report_file}")
         log.append(f"Compilation report: {report_file}")
+
+    elif sbom_report is not None:
+        # Always written, for the SBOM; without generate_report it stays out of the output.
+        cmd.append(f"--report={sbom_report}")
 
     if config.include_package_data:
         for pkg in config.include_package_data.split(","):
@@ -1662,6 +1667,7 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
             stdlib=await select_stdlib(nuitka_python, project_path) if external else None,
             installed_packages=get_installed_packages(project_path / ".venv") if external else [],
             version_file=version_dir / "VERSION" if version_dir is not None else None,
+            sbom_report=build_records.report_path(task_id),
         )
         for line in plan.log:
             await task_manager.append_log(task_id, line)
@@ -1747,6 +1753,9 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
             # Find the dist folder (Nuitka creates {entry_name}.dist/)
             entry_stem = entry_point.stem  # e.g., "main" from "main.py"
             dist_folder = output_dir / f"{entry_stem}.dist"
+            build_records.note_toolchain(task_id, nuitka_python)
+            if report_file and report_file.exists():
+                shutil.copyfile(report_file, build_records.report_path(task_id))
 
             await task_manager.set_stage(task_id, "bundle")
             if config.version:

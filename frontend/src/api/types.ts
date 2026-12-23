@@ -292,6 +292,18 @@ export interface BuildResult {
   image?: ImageInfo | null
   /** Docker builds: the ports the program listened on against the exposed one. */
   port_check?: PortCheck | null
+  /** SHA256SUMS, manifest and SBOM; absent for builds made before 1.5. */
+  records?: BuildRecords | null
+}
+
+export interface BuildRecords {
+  files: string[]
+  /** Components listed in the SBOM. */
+  components: number
+  /** What the SBOM or the checksums do not cover. */
+  notes: string[]
+  /** Why there are none, when writing them failed. */
+  error: string | null
 }
 
 export interface PortCheck {

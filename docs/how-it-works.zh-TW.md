@@ -56,7 +56,8 @@ Packwright 所有狀態都寫在單一的 `data/` 目錄下。預設這些路徑
 data/
 ├── packwright.db       # SQLite 資料庫(使用者、角色、歷史、Git 憑證)
 ├── workspace/          # 每個建置一個目錄:clone、.venv、以及編譯產物
-└── docker_images/      # 匯出的 Docker image,檔名為 <task-id>.tar.gz
+├── docker_images/      # 匯出的 Docker image,檔名為 <task-id>.tar.gz
+└── build_records/      # 每個建置一個目錄:SHA256SUMS、manifest.json、sbom.cdx.json
 ```
 
 **建置完成後產物在哪:**
@@ -83,6 +84,26 @@ DATABASE_URL=sqlite+aiosqlite:////srv/packwright/packwright.db
 | `DOCKER_IMAGES_TTL_DAYS` | `30` | 匯出的 image tarball。 |
 
 建置成功時工作區也會自動精簡:非 Docker 建置只留下產物(丟掉 clone、`.venv`、`.git`),Docker 建置則直接刪除整個工作區,因為 image tarball 已保存結果。
+
+## 校驗碼、manifest 與 SBOM
+
+每次成功的建置都會附上三個檔案。它們在下載的壓縮檔裡,放在輸出目錄旁邊;建置頁也能單獨下載,而且產物過期後仍然保留。
+Docker 建置下載到的就是 image 本身,所以這三個檔案只在建置頁提供。腳本可以用
+`GET /api/history/{id}/records/{name}` 取得。
+
+- **`SHA256SUMS`** 列出壓縮檔裡的每個檔案,或匯出的 image。在解壓縮的位置執行 `sha256sum -c SHA256SUMS` 即可驗證。
+- **`manifest.json`** 說明建了什麼、從哪裡來:專案、版本、Git URL、ref 與 commit、觸發來源、打包模式與工具版本。
+  不含任何環境變數的值,也不含建置伺服器上的路徑。
+- **`sbom.cdx.json`** 是 CycloneDX 1.6 格式的 SBOM。掃描工具在編譯後的執行檔裡幾乎找不到套件,所以清單取自建置過程:
+
+| 部分 | 清單來源 |
+|---|---|
+| 編譯進執行檔的套件 | Nuitka 的編譯報告 |
+| `libs/` 或 `.dist` 目錄(External 模式) | 一起複製過去的套件資訊 |
+| 前端 | `node_modules` 裡的正式相依套件,其中有些可能已被打包工具移除 |
+| Docker image | 用 Syft 掃描 image,列出系統套件 |
+
+清單沒有涵蓋的部分,會寫在 SBOM、建置頁與建置日誌裡。如果這些檔案寫不出來,建置仍算成功,建置頁會說明原因。
 
 ## Docker image
 

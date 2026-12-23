@@ -564,6 +564,17 @@ class Diagnosis(BaseModel):
     action: DiagnosisAction | None = None
 
 
+class BuildRecords(BaseModel):
+    """A build's SHA256SUMS, manifest and SBOM (app/services/build_records)."""
+
+    files: list[str] = Field(default_factory=list)
+    components: int = 0
+    # What the SBOM or the checksums do not cover, in words.
+    notes: list[str] = Field(default_factory=list)
+    # Why there are none, when writing them failed.
+    error: str | None = None
+
+
 class BuildResult(BaseModel):
     """Structured build outcome attached to a task (built up incrementally)."""
 
@@ -590,6 +601,8 @@ class BuildResult(BaseModel):
     image: ImageInfo | None = None
     # Docker builds: did the program listen on the exposed port?
     port_check: PortCheck | None = None
+    # None for builds made before they were written.
+    records: BuildRecords | None = None
 
 
 class FileKey(BaseModel):

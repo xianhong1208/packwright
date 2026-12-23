@@ -20,6 +20,8 @@ RUN npm run build
 # ---- Tools copied in as single binaries --------------------------------------
 FROM ghcr.io/astral-sh/uv:0.13.8 AS uv
 FROM docker:28-cli AS dockercli
+# Lists the system packages of the images Packwright builds, for their SBOM.
+FROM ghcr.io/anchore/syft:v1.58.0 AS syft
 FROM node:22-bookworm-slim AS node
 
 # ---- Runtime -------------------------------------------------------------------
@@ -43,6 +45,7 @@ RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && corepack enable
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=uv /uv /uvx /usr/local/bin/
+COPY --from=syft /syft /usr/local/bin/syft
 
 RUN useradd --create-home --uid 1000 packwright \
  && mkdir -p /app /data /opt/uv \

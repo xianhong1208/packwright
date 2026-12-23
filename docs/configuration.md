@@ -219,3 +219,17 @@ with `docker load -i <file>`.
 | `DOCKER_IMAGES_DIR` | `./data/docker_images` (relative to the launch directory) | Where exported images (`<task-id>.tar.gz`) are written and downloaded from. Set an absolute path to move them to a larger disk. |
 | `DOCKER_IMAGES_CLEANUP_ENABLED` | `true` | Periodically delete exported images older than `DOCKER_IMAGES_TTL_DAYS`. Runs in the same background loop as the workspace sweep. |
 | `DOCKER_IMAGES_TTL_DAYS` | `30` | Days an exported image stays available for download, judged by file modification time (the export time). |
+
+## Checksums, manifest and SBOM
+
+Every successful build gets a `SHA256SUMS`, a `manifest.json` and a CycloneDX 1.6 `sbom.cdx.json`. See
+[how it works](how-it-works.md#checksums-manifest-and-sbom).
+
+| Variable | Default | Description |
+|---|---|---|
+| `BUILD_RECORDS_DIR` | `./data/build_records` (relative to the launch directory) | Where they are kept, one directory per build. Nothing deletes them, so they stay readable after the output has expired. |
+
+The system packages of a Docker image are listed by [Syft](https://github.com/anchore/syft), which the Packwright
+image includes. When you run Packwright without Docker, install `syft` on the service's `PATH`; without it, a Docker
+build's SBOM lists only the application's own packages and says so. During the scan Syft copies the image to the
+temporary directory, so that needs free space for the largest image you build.

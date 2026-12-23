@@ -295,7 +295,7 @@ export default function TaskDetail() {
         />
       )}
 
-      <BuildResultPanel result={result} />
+      <BuildResultPanel result={result} taskId={task.id} />
 
       {/* Every setting and where it came from: packwright.toml, this build, the project, detection. */}
       <SettingOrigins effective={task.effective} config={task.config} />

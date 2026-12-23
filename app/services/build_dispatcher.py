@@ -11,6 +11,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.task import BuildConfig, TaskStatus, ProjectType, SourceType
 from app.services import notifications
+from app.services.build_records import discard as discard_records
+from app.services.build_records import write_records
 from app.services.paths import safe_join
 from app.services.project_lock import get_project_lock, release_project_lock
 from app.services.task_manager import task_manager
@@ -219,6 +221,14 @@ async def _stop_if_cancelled(task_id: str, next_step: str) -> bool:
     return False
 
 
+async def _built_image_id(task_id: str) -> str | None:
+    from app.services.docker_worker import _image_id
+
+    task = await task_manager.get_task(task_id)
+    image = task.result.image if task and task.result else None
+    return await _image_id(image.name) if image else None
+
+
 async def _build_docker_standard(task_id: str, config: BuildConfig, db: AsyncSession) -> None:
     """Standard Docker build (no host Nuitka compilation)."""
     from app.services.docker_worker import run_docker_build
@@ -226,6 +236,7 @@ async def _build_docker_standard(task_id: str, config: BuildConfig, db: AsyncSes
     await task_manager.set_stage(task_id, "docker")
     success = await run_docker_build(task_id, config, db)
     if success:
+        await write_records(task_id, config, db, await _built_image_id(task_id))
         await task_manager.update_task(task_id, "status", TaskStatus.COMPLETED, db)
         await task_manager.update_task(task_id, "progress", 100)
         await task_manager.update_task(task_id, "status_msg", "Docker image built")
@@ -309,6 +320,7 @@ async def _build_docker_nuitka(task_id: str, config: BuildConfig, db: AsyncSessi
     await task_manager.set_stage(task_id, "docker")
     success = await run_docker_build(task_id, config, db, precompiled=True)
     if success:
+        await write_records(task_id, config, db, await _built_image_id(task_id))
         await task_manager.update_task(task_id, "status", TaskStatus.COMPLETED, db)
         await task_manager.update_task(task_id, "progress", 100)
         await task_manager.update_task(task_id, "status_msg", "Docker image built")
@@ -329,6 +341,7 @@ async def _build_backend_only(task_id: str, config: BuildConfig, db: AsyncSessio
     success = await run_nuitka_build(task_id, config, db)
 
     if success:
+        await write_records(task_id, config, db)
         await task_manager.update_task(task_id, "status", TaskStatus.COMPLETED, db)
         await task_manager.update_task(task_id, "progress", 100)
         await task_manager.update_task(task_id, "status_msg", "Build complete")
@@ -390,6 +403,7 @@ async def _build_frontend_only(task_id: str, config: BuildConfig, db: AsyncSessi
             artifact = await asyncio.to_thread(_summarize_artifact, final_output)
             await task_manager.merge_result(task_id, {"artifact": artifact}, db)
             await task_manager.update_task(task_id, "stage", "done")
+        await write_records(task_id, config, db)
         await task_manager.update_task(task_id, "status", TaskStatus.COMPLETED, db)
         await task_manager.update_task(task_id, "progress", 100)
         await task_manager.update_task(task_id, "status_msg", "Frontend build complete")
@@ -450,6 +464,7 @@ async def _build_fullstack(task_id: str, config: BuildConfig, db: AsyncSession) 
     backend_success = await run_nuitka_build(task_id, config, db)
 
     if backend_success:
+        await write_records(task_id, config, db)
         await task_manager.update_task(task_id, "status", TaskStatus.COMPLETED, db)
         await task_manager.update_task(task_id, "progress", 100)
         await task_manager.update_task(task_id, "status_msg", "Fullstack build complete")
@@ -904,6 +919,9 @@ async def _run_in_slot(
         async with async_session() as db:
             await dispatch_build(task_id, effective_config, db)
         await _record_duration(task_id, time.monotonic() - started)
+        finished = await task_manager.get_task(task_id)
+        if finished is None or finished.status != TaskStatus.COMPLETED:
+            discard_records(task_id)  # at most three small working files
 
         # On failure, scan the log for known error patterns and attach a
         # human-friendly diagnosis (problem + suggestion) so the UI can tell
