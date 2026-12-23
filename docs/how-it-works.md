@@ -38,6 +38,7 @@ Everything is environment-driven, and nothing is required. `.env.example` lists 
 | `GIT_WORKSPACE_DIR` | `./data/workspace` | Where clones and build workspaces live, and where each non-Docker build's output is kept and downloaded from (local builds included). |
 | `DOCKER_IMAGES_DIR` | `./data/docker_images` | Where exported Docker images (`.tar.gz`) are written. |
 | `NUITKA_CACHE_DIR` | *(empty → `~/.cache/Nuitka`)* | Nuitka's cache, including the ccache store that makes rebuilds faster. |
+| `UV_CACHE_MAX_GB` / `FRONTEND_CACHE_MAX_GB` | `10` / `5` | Size caps in GiB for the download caches of uv and of npm, yarn, pnpm and bun ([details](configuration.md#download-caches)). |
 | `LOCAL_SOURCE_ROOTS` | *(empty)* | CSV of absolute prefixes a local-source build may read; empty disables local mode. |
 | `UV_BIN` / `PRE_BUILD_PATH` | auto | uv binary and subprocess PATH; auto-detected when empty. |
 | `BUILD_ENV_PASSTHROUGH` | *(empty)* | CSV of extra host variables builds may see. Builds get only the basics, proxy/CA settings and tool configuration (`NPM_CONFIG_*`, `DOCKER_*`, …), never the service's secrets. |
@@ -57,7 +58,9 @@ data/
 ├── packwright.db       # SQLite database (users, roles, history, Git credentials)
 ├── workspace/          # one dir per build: clone, .venv, and the compiled output
 ├── docker_images/      # exported Docker images, as <task-id>.tar.gz
-└── build_records/      # one dir per build: SHA256SUMS, manifest.json, sbom.cdx.json
+├── build_records/      # one dir per build: SHA256SUMS, manifest.json, sbom.cdx.json
+├── uv-cache/           # packages uv downloaded (size-capped, safe to delete while no build runs)
+└── frontend-cache/     # packages npm, yarn, pnpm and bun downloaded (likewise)
 ```
 
 **Where a finished build ends up:**

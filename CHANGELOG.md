@@ -12,8 +12,15 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
   number for all projects, *Artifacts to keep* in a project's settings (`keep_artifacts` in the API) for one; `0`
   keeps them by age as before. Failed builds and builds of no project still go by age. Logs, checksums and SBOMs
   stay. An output being downloaded is not deleted. Migration `a7c3e9b1d5f4` adds `projects.keep_artifacts`.
+- The download caches have a size cap (#9): 10 GiB for uv (`UV_CACHE_MAX_GB`) and 5 GiB for npm, yarn, pnpm and bun
+  together (`FRONTEND_CACHE_MAX_GB`); `0` means no cap. A background sweep cleans a cache over its cap with the
+  tools' own commands, and empties it if that is not enough. It runs only while no build does, and builds submitted
+  meanwhile wait for it. ccache keeps its own cap (`CCACHE_MAXSIZE`, 5 GiB by default).
 
 ### Changed
+- Builds use download caches of their own, `data/uv-cache` and `data/frontend-cache`, instead of the account's
+  `~/.cache/uv`, `~/.npm` and so on, which are never swept (#9). In the Docker image the frontend caches are now in the
+  `/data` volume and survive an upgrade.
 - A download whose output has been deleted says so for Git and Docker builds too, instead of "Output directory not
   found" or "Docker image export not found".
 
@@ -22,6 +29,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
   than 7 days old (30 for Docker images), and cannot be restored. To keep more, set `ARTIFACTS_KEEP_PER_PROJECT`
   before starting the new version; `0` keeps the old behaviour. In turn, the newest 10 no longer expire, so a server
   with many projects may use more disk.
+- **The first builds download their packages again**, into the new cache directories. `BOOTSTRAP_UV_CACHE_DIR=` and
+  `FRONTEND_CACHE_DIR=` (empty) keep the account's caches, without a cap. If `BOOTSTRAP_UV_CACHE_DIR` is already set, that
+  directory now has the 10 GiB cap and may be emptied: nothing else should use it.
 
 ## [1.5.0] — 2026-12-23
 

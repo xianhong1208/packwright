@@ -789,7 +789,9 @@ data/
 ├── packwright.db       # SQLite 資料庫(使用者、角色、建置紀錄、Git 憑證)
 ├── workspace/          # Git 模式每個建置一個目錄
 ├── docker_images/      # 匯出的 image,<task-id>.tar.gz
-└── build_records/      # 每個建置的 SHA256SUMS、manifest 與 SBOM
+├── build_records/      # 每個建置的 SHA256SUMS、manifest 與 SBOM
+├── uv-cache/           # uv 下載的套件
+└── frontend-cache/     # npm、yarn、pnpm、bun 下載的套件
 ```
 
 可以用 `DATABASE_URL`、`GIT_WORKSPACE_DIR`、`DOCKER_IMAGES_DIR` 搬到其他磁碟(見[運作方式](how-it-works.zh-TW.md#儲存與資料)的
@@ -818,6 +820,17 @@ data/
 | 過期的 refresh token | 失效後 `REFRESH_TOKEN_RETENTION_DAYS`(7 天) |
 
 建置紀錄本身永久保存。
+
+**下載快取有大小上限。** Packwright 讓 uv 與前端工具使用自己的快取目錄,不會動到執行帳號平常用的 `~/.cache/uv`、`~/.npm`。
+背景排程發現超過上限時,先用工具自己的指令清掉不再需要的部分;還是超過就整個清空,之後的建置會重新下載。
+
+| 快取 | 上限 |
+|---|---|
+| uv(`BOOTSTRAP_UV_CACHE_DIR`) | `UV_CACHE_MAX_GB`(10 GiB) |
+| npm、yarn、pnpm、bun 合計(`FRONTEND_CACHE_DIR`) | `FRONTEND_CACHE_MAX_GB`(5 GiB) |
+| ccache | ccache 自己控制(5 GiB,用 `CCACHE_MAXSIZE` 調整) |
+
+清理只在沒有建置執行時進行:會等進行中的建置結束,這段時間送出的建置則等清理完才開始。上限設為 `0` 就不清。
 
 ### 備份
 

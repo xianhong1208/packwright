@@ -70,7 +70,7 @@ docker compose up -d
 docker compose logs packwright | grep "bootstrap admin"   # 第一次登入的密碼
 ```
 
-Packwright 保存的一切（資料庫、自動產生的金鑰、工作區、產出、編譯快取）都在 `packwright-data` volume 裡，所以 `git pull` 後
+Packwright 保存的一切（資料庫、自動產生的金鑰、工作區、產出、建置快取）都在 `packwright-data` volume 裡，所以 `git pull` 後
 `docker compose up -d --build` 就能升級，不會遺失資料。建置在容器裡以 uid 1000 執行。`docker-compose.yml` 裡有說明怎麼讓建置讀取
 主機上的資料夾，以及（在信任所有帳號時）讓 Docker 輸出使用主機的 Docker。
 

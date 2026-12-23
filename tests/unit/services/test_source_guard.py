@@ -218,6 +218,7 @@ class TestWorkspaceSweepSkipsServiceDirs:
         session.__aenter__ = mocker.AsyncMock(return_value=db)
         session.__aexit__ = mocker.AsyncMock(return_value=False)
         mocker.patch.object(workspace_cleanup, "async_session", return_value=session)
+        mocker.patch.object(workspace_cleanup.artifact_retention, "verdicts", mocker.AsyncMock(return_value={}))
 
         summary = await workspace_cleanup.sweep_workspaces()
 

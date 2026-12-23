@@ -229,8 +229,16 @@ class Settings(BaseSettings):
     venv_bootstrap_timeout: int = 900
     # uv cache dir used ONLY by the bootstrap subprocess. Lives on the
     # same filesystem as git_workspace_dir so uv can hardlink instead of
-    # copying package bytes. Leave empty to use the default user cache.
-    bootstrap_uv_cache_dir: str = ""
+    # copying package bytes. Empty uses the account's default cache, which
+    # is never swept.
+    bootstrap_uv_cache_dir: str = "./data/uv-cache"
+    # The caches of npm, yarn, pnpm and bun, one directory each. Empty leaves
+    # each tool its own default, which is never swept.
+    frontend_cache_dir: str = "./data/frontend-cache"
+    # Size caps in GiB, applied by a background sweep while no build runs
+    # (app/services/download_caches.py). 0 = no cap.
+    uv_cache_max_gb: float = 10
+    frontend_cache_max_gb: float = 5
     # Extra host environment variables a build may see, comma-separated (e.g.
     # "ARTIFACTORY_URL,SENTRY_AUTH_TOKEN"). Builds get only the basics, proxy and
     # CA settings and tool configuration (app/services/build_env.py); list here

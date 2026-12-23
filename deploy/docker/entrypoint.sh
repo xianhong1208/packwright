@@ -8,6 +8,6 @@ if ! touch /data/.write-test 2>/dev/null; then
     exit 1
 fi
 rm -f /data/.write-test
-mkdir -p /data/workspace /data/docker_images /data/nuitka-cache /data/uv-cache
+mkdir -p /data/workspace /data/docker_images /data/nuitka-cache /data/uv-cache /data/frontend-cache
 
 exec "$@"

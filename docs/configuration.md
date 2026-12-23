@@ -79,6 +79,26 @@ ccache caps its store at 5 GiB by default and evicts the oldest files itself. Ch
 `CCACHE_DIR=<dir>/ccache ccache -C`. `NUITKA_CCACHE_BINARY` points Nuitka at a ccache that is not
 on `PATH`.
 
+## Download caches
+
+uv and the frontend tools (npm, yarn, pnpm, bun) keep every package they download, and none of them limits how much. Packwright
+gives them cache directories of their own and keeps those under a cap. A minute after the start and then every
+`WORKSPACE_CLEANUP_INTERVAL_HOURS`, a cache over its cap is cleaned with the tools' own commands (`uv cache prune`,
+`npm cache verify`, `pnpm store prune`). If it is still over, it is emptied and the next builds download again.
+
+This happens only while no build runs: the sweep waits for the running ones, and a build submitted meanwhile waits for the sweep. A
+cache can therefore pass its cap for a while, for as long as builds overlap without a break.
+
+| Variable | Default | Description |
+|---|---|---|
+| `UV_CACHE_MAX_GB` | `10` | Cap in GiB for `BOOTSTRAP_UV_CACHE_DIR`. `0` = no cap. |
+| `FRONTEND_CACHE_DIR` | `./data/frontend-cache` | The caches of npm, yarn, pnpm and bun, one directory each. Cache locations the host sets for them (`NPM_CONFIG_CACHE`, `YARN_CACHE_FOLDER`, …) are not used. Empty leaves each tool its usual cache, without a cap. |
+| `FRONTEND_CACHE_MAX_GB` | `5` | Cap in GiB for the four together. `0` = no cap. |
+
+Give Packwright directories nothing else uses, since they get emptied. One that is, holds or lies in a cache the account uses
+by default (`~/.cache/uv`, `~/.npm`, …) is not swept; the log says so. `WORKSPACE_CLEANUP_ENABLED=false` turns the caps off too.
+Frontend installs inside a `docker build` use Docker's build cache, which Packwright does not clean.
+
 ## Notifications
 
 A project's settings have a **Notifications** tab: Discord and Slack incoming webhooks, or any URL
@@ -185,7 +205,7 @@ shipped. A group the program needs is chosen per build (*Dependency group*) and 
 | `PRE_BUILD_PATH` | *(inherited)* | `PATH` given to pre-build and venv-bootstrap subprocesses. Empty uses the service's own `PATH`; set it to pin the tools those steps can find. |
 | `BUILD_ENV_PASSTHROUGH` | *(empty)* | Extra host environment variables builds may see, comma-separated. Frontend builds, Docker builds and the Nuitka compile run project code, so they get only `PATH`, `HOME`, locale, `TZ`, `TMPDIR`, `TERM`, proxy variables (`HTTP(S)_PROXY`, `NO_PROXY`, lower-case too), CA bundles (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, …), `CC`/`CXX` and names starting with `NPM_CONFIG_`, `YARN_`, `PNPM_`, `COREPACK_`, `BUN_`, `DOCKER_`, `BUILDKIT_`, `CCACHE_` or `NUITKA_` (`app/services/build_env.py`). List anything else your builds read from the host here. Values a single project needs belong in its build settings instead. |
 | `VENV_BOOTSTRAP_TIMEOUT` | `900` | Maximum seconds for the venv bootstrap step. Raise it for projects with very large dependency sets. |
-| `BOOTSTRAP_UV_CACHE_DIR` | *(empty)* | uv cache directory used only by the bootstrap step. Empty uses uv's default user cache. Put it on the **same filesystem as `GIT_WORKSPACE_DIR`** so uv can hardlink packages instead of copying them into every clone. Created if missing. |
+| `BOOTSTRAP_UV_CACHE_DIR` | `./data/uv-cache` | uv cache directory used only by the bootstrap step, kept under a [size cap](#download-caches). Empty uses the account's own uv cache, without a cap. Put it on the **same filesystem as `GIT_WORKSPACE_DIR`** so uv can hardlink packages instead of copying them into every clone. Created if missing. |
 
 ## Workspace cleanup (Git mode)
 
@@ -198,7 +218,7 @@ age. It first runs about a minute after start-up and never touches running or qu
 | `WORKSPACE_SUCCESS_TTL_DAYS` | `7` | For builds that `ARTIFACTS_KEEP_PER_PROJECT` does not cover: days after a successful build ends before its workspace (for a local-mode build, its kept copy of the output) is deleted. Because a non-Docker output is downloaded from there, **this is also how long that output stays downloadable**. |
 | `WORKSPACE_FAILED_TTL_DAYS` | `30` | Days to keep the workspace of a failed or cancelled build, longer by default so there is time to investigate. |
 | `WORKSPACE_ORPHAN_TTL_DAYS` | `2` | Days to keep directories under `GIT_WORKSPACE_DIR` that have no matching build in history (usually left by an interrupted clone), judged by modification time. |
-| `WORKSPACE_CLEANUP_INTERVAL_HOURS` | `6` | Hours between sweeps (minimum 1). The same loop also runs the Docker-image and refresh-token cleanups. |
+| `WORKSPACE_CLEANUP_INTERVAL_HOURS` | `6` | Hours between sweeps (minimum 1). The Docker-image and refresh-token cleanups and the [download cache caps](#download-caches) follow it too. |
 | `WORKSPACE_SHRINK_ON_SUCCESS` | `true` | After a successful non-Docker build, delete everything in its workspace except the output directory (source, `.venv`, `.git`), keeping the download working while reclaiming most of the space. |
 | `WORKSPACE_DOCKER_DELETE_ON_SUCCESS` | `true` | After a successful Docker build, delete the whole workspace, since the exported image in `DOCKER_IMAGES_DIR` already holds the result. |
 

@@ -99,7 +99,7 @@ docker compose up -d
 docker compose logs packwright | grep "bootstrap admin"   # the first sign-in password
 ```
 
-Everything Packwright keeps (database, generated secrets, workspaces, outputs, the compile cache) is in
+Everything Packwright keeps (database, generated secrets, workspaces, outputs, the build caches) is in
 the `packwright-data` volume, so `docker compose up -d --build` after a `git pull` upgrades without
 losing anything. Builds run as uid 1000 inside the container. `docker-compose.yml` shows how to let
 builds read folders on the host and, if you trust every account, use the host's Docker for Docker
