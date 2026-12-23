@@ -275,6 +275,13 @@ class Settings(BaseSettings):
     # is needed from the workspace.
     workspace_docker_delete_on_success: bool = True
 
+    # === Artifacts per project ===
+    # The newest N outputs of a project's successful builds (exported images
+    # included) are kept however old they are, and older ones are deleted. A project
+    # can set its own number. 0 keeps them by age instead: workspace_success_ttl_days
+    # and docker_images_ttl_days, which always apply to builds of no project.
+    artifacts_keep_per_project: int = 10
+
     # === Refresh token retention ===
     # Token rotation mints a new row on every refresh (~1 per 15 min per open
     # tab) and revokes the old one, so this table only ever grows without a

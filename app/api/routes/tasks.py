@@ -1193,6 +1193,9 @@ async def download_output(
     return _serve_task_output(task)
 
 
+_OUTPUT_GONE = "This build's output has been cleaned up; build it again"
+
+
 def _serve_task_output(task) -> Response:
     """Build the response that streams a completed task's artifact.
 
@@ -1210,6 +1213,7 @@ def _serve_task_output(task) -> Response:
     if not config:
         raise HTTPException(status_code=400, detail="Task has no config")
 
+    from app.services import artifact_retention
     from app.services.artifacts import KEPT_OUTPUT_KEY
     from app.services.paths import (
         UnsafePathError,
@@ -1249,7 +1253,7 @@ def _serve_task_output(task) -> Response:
             image_file = legacy_docker_export_path(config["docker_image_name"])
 
         if not image_file.exists():
-            raise HTTPException(status_code=404, detail="Docker image export not found")
+            raise HTTPException(status_code=404, detail=_OUTPUT_GONE)
 
         # Use docker_image_name for download filename, fallback to project name
         dl_name = download_name(config.get("docker_image_name", "") or task.project_name, task.version)
@@ -1261,11 +1265,8 @@ def _serve_task_output(task) -> Response:
         )
 
     if not output_path.exists() or not output_path.is_dir():
-        if kept:
-            raise HTTPException(
-                status_code=404,
-                detail="This build's output has been cleaned up (WORKSPACE_SUCCESS_TTL_DAYS); build it again",
-            )
+        if kept or config.get("source_type") == "git":
+            raise HTTPException(status_code=404, detail=_OUTPUT_GONE)
         raise HTTPException(status_code=404, detail="Output directory not found")
 
     # Stream the .tar.gz to the client AS IT IS BUILT, rather than building the
@@ -1327,8 +1328,12 @@ def _serve_task_output(task) -> Response:
                         tar.add(record, arcname=record.name)
             except BaseException as exc:  # surface the error to the consumer
                 sentinel = exc
+            # Here, not where the response ends: this thread is what reads the files,
+            # and after a disconnect the response may never get to its clean-up.
+            loop.call_soon_threadsafe(artifact_retention.downloading.subtract, [task.task_id])
             asyncio.run_coroutine_threadsafe(chunks.put(sentinel), loop)
 
+        artifact_retention.downloading[task.task_id] += 1
         worker = loop.run_in_executor(None, _build)
         try:
             while True:

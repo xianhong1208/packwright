@@ -965,6 +965,24 @@ async def _run_in_slot(
                 await task_manager.append_log(
                     task_id, f"Post-build cleanup error (ignored): {e!s}"
                 )
+        await _trim_artifacts(task_id)
+
+
+async def _trim_artifacts(task_id: str) -> None:
+    """Drop the project's artifacts beyond the number it keeps, now that it has one more."""
+    from app.services import artifact_retention
+
+    try:
+        current = await task_manager.get_task(task_id)
+        if current is None or current.status != TaskStatus.COMPLETED or current.project_id is None:
+            return
+        removed = await artifact_retention.trim_project(current.project_id)
+        if removed:
+            await task_manager.append_log(
+                task_id, f"Removed {removed} older artifact{'' if removed == 1 else 's'} beyond the number this project keeps"
+            )
+    except Exception as e:  # cleanup must never fail a finished build
+        await task_manager.append_log(task_id, f"Older artifacts not cleaned up (ignored): {e!s}")
 
 
 async def _record_duration(task_id: str, seconds: float) -> None:

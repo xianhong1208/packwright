@@ -13,7 +13,9 @@ SAFETY INVARIANTS:
 
 POLICY (driven by settings):
     - pending / running       → never touched
-    - completed (success)     → deleted after `workspace_success_ttl_days`
+    - completed (success)     → by the number its project keeps
+                                 (artifact_retention); otherwise deleted after
+                                 `workspace_success_ttl_days`
     - failed / cancelled      → deleted after `workspace_failed_ttl_days`
     - orphan (no DB row)      → deleted after `workspace_orphan_ttl_days`,
                                  aged by filesystem mtime
@@ -32,6 +34,7 @@ from sqlalchemy import select
 from app.config import get_settings
 from app.database import async_session
 from app.models.task import Task
+from app.services import artifact_retention
 
 logger = logging.getLogger(__name__)
 
@@ -123,6 +126,7 @@ async def sweep_workspaces() -> dict:
             )
             for t in result.scalars().all():
                 tasks_by_id[t.task_id] = t
+        by_count = await artifact_retention.verdicts()
     except Exception as e:
         logger.exception("Workspace sweep DB lookup failed: %s", e)
         return {"skipped": f"db_failed: {e}"}
@@ -186,7 +190,7 @@ async def sweep_workspaces() -> dict:
             kept += 1
             continue
 
-        if end_time < cutoff:
+        if not by_count.get(workspace_dir, end_time >= cutoff):
             if await asyncio.to_thread(_safe_rmtree, workspace_dir):
                 if counter_key == "success":
                     deleted_success += 1
@@ -209,7 +213,8 @@ async def sweep_workspaces() -> dict:
 
 
 async def sweep_docker_images() -> dict:
-    """Delete exported Docker images (.tar / .tar.gz) older than the TTL.
+    """Delete exported Docker images (.tar / .tar.gz) beyond the number their project
+    keeps (artifact_retention) or, for the others, older than the TTL.
 
     Age is judged by file mtime — exports are write-once, so mtime is the
     export time. Files are deleted off-loop; the directory is never removed.
@@ -227,6 +232,10 @@ async def sweep_docker_images() -> dict:
         days=max(0, settings.docker_images_ttl_days)
     )
 
+    # Raises when the database cannot be read: without it, age alone would delete
+    # images their project keeps.
+    by_count = await artifact_retention.verdicts()
+
     deleted = 0
     freed_bytes = 0
     kept = 0
@@ -241,7 +250,7 @@ async def sweep_docker_images() -> dict:
         except OSError:
             continue
 
-        if mtime < cutoff:
+        if not by_count.get(entry, mtime >= cutoff):
             try:
                 await asyncio.to_thread(entry.unlink)
                 deleted += 1

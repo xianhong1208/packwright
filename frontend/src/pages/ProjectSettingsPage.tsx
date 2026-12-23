@@ -15,6 +15,7 @@ import BackendStep from './createTask/sections/BackendStep'
 import FrontendStep from './createTask/sections/FrontendStep'
 import DockerStep from './createTask/sections/DockerStep'
 import CommandPreview from './projects/CommandPreview'
+import KeepArtifacts from './projects/KeepArtifacts'
 import Notifications from './projects/Notifications'
 import Webhooks from './projects/Webhooks'
 import Schedules from './projects/Schedules'
@@ -33,6 +34,7 @@ function Settings({ project }: { project: ProjectDetail }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [tab, setTab] = useState('general')
+  const [keepArtifacts, setKeepArtifacts] = useState(project.keep_artifacts)
   // Settings the repository's packwright.toml sets (as the latest build read it) are
   // shown with the file's values, read-only, and never saved over the project's own.
   const fileFields = project.from_file?.fields ?? null
@@ -42,7 +44,7 @@ function Settings({ project }: { project: ProjectDetail }) {
   )
 
   const save = useMutation({
-    mutationFn: (body: { name: string; config: ProjectDetail['config'] }) => projectApi.update(project.id, body),
+    mutationFn: (body: { name: string; config: ProjectDetail['config']; keep_artifacts: number | null }) => projectApi.update(project.id, body),
     onSuccess: () => {
       message.success('Saved. New versions are built with these settings.')
       queryClient.invalidateQueries({ queryKey: ['project', project.id] })
@@ -56,7 +58,11 @@ function Settings({ project }: { project: ProjectDetail }) {
     preset,
     purpose: 'settings',
     onSubmit: (request) =>
-      save.mutate({ name: request.project_name, config: keepSavedValues(request.config, project.config, fileFields) }),
+      save.mutate({
+        name: request.project_name,
+        config: keepSavedValues(request.config, project.config, fileFields),
+        keep_artifacts: keepArtifacts,
+      }),
   })
   const { form, hasBackend, showFrontendSettings, handleManualSubmit } = model
 
@@ -71,7 +77,17 @@ function Settings({ project }: { project: ProjectDetail }) {
   }
 
   const items = [
-    { key: 'general', label: 'General', children: <BasicsStep /> },
+    {
+      key: 'general',
+      label: 'General',
+      children: (
+        <>
+          <BasicsStep />
+          <KeepArtifacts value={keepArtifacts} siteDefault={project.keep_artifacts_default} disabled={!project.can_edit}
+            onChange={setKeepArtifacts} />
+        </>
+      ),
+    },
     ...(hasBackend ? [{ key: 'backend', label: 'Backend', children: <BackendStep /> }] : []),
     ...(showFrontendSettings ? [{ key: 'frontend', label: 'Frontend', children: <FrontendStep /> }] : []),
     { key: 'docker', label: 'Docker', children: <DockerStep /> },

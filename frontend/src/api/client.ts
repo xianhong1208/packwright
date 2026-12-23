@@ -395,7 +395,7 @@ export const taskApi = {
 export const projectApi = {
   list: async (): Promise<ProjectSummary[]> => (await api.get<ProjectSummary[]>('/projects')).data,
   get: async (id: number): Promise<ProjectDetail> => (await api.get<ProjectDetail>(`/projects/${id}`)).data,
-  update: async (id: number, body: { name?: string; config?: BuildConfig }): Promise<ProjectDetail> =>
+  update: async (id: number, body: { name?: string; config?: BuildConfig; keep_artifacts?: number | null }): Promise<ProjectDetail> =>
     (await api.put<ProjectDetail>(`/projects/${id}`, body)).data,
   remove: async (id: number): Promise<void> => {
     await api.delete(`/projects/${id}`)

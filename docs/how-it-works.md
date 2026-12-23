@@ -75,11 +75,11 @@ DATABASE_URL=sqlite+aiosqlite:////srv/packwright/packwright.db
 
 Put `GIT_WORKSPACE_DIR` on the same filesystem as `BOOTSTRAP_UV_CACHE_DIR` so `uv` can hardlink instead of copying during dependency install.
 
-**Retention** — a background sweep reclaims disk on a TTL, so the disk doesn't grow without bound. Because a non-Docker output is downloaded from its workspace, the success TTL doubles as *how long that output stays downloadable*:
+**Retention** — each project keeps the artifacts of its newest successful builds, 10 unless set otherwise (`ARTIFACTS_KEEP_PER_PROJECT`, or *Artifacts to keep* in the project's settings), however old they are. Older ones are deleted after the project's next build or by a background sweep. Builds the count does not cover (failed ones, those filed under no project, and all of a project set to `0`) go by age:
 
 | Variable | Default | What it keeps |
 |---|---|---|
-| `WORKSPACE_SUCCESS_TTL_DAYS` | `7` | Successful non-Docker workspaces (i.e. how long the output is downloadable). |
+| `WORKSPACE_SUCCESS_TTL_DAYS` | `7` | Successful non-Docker workspaces, which hold the output. |
 | `WORKSPACE_FAILED_TTL_DAYS` | `30` | Failed / cancelled workspaces (kept longer for debugging). |
 | `DOCKER_IMAGES_TTL_DAYS` | `30` | Exported image tarballs. |
 

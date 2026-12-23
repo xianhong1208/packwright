@@ -19,7 +19,7 @@ import ProjectSettingsPage from './ProjectSettingsPage'
 const project = (over: Partial<ProjectDetail> = {}, config: Record<string, unknown> = {}): ProjectDetail => ({
   id: 3, name: 'shop', project_type: 'backend_only', source_type: 'local', source: '/srv/shop',
   created_by: 'tony', created_at: '2026-11-01T00:00:00', updated_at: '2026-11-01T00:00:00',
-  builds: 0, latest: null, last_passed: null, can_edit: true, history: [],
+  builds: 0, latest: null, last_passed: null, can_edit: true, history: [], keep_artifacts: null, keep_artifacts_default: 10,
   config: {
     project_type: 'backend_only', source_type: 'local', project_path: '/srv/shop', git_url: '', git_ref: '', git_ref_type: 'branch',
     entry_point: 'main.py', pack_mode: 'full', onefile: false, python_version: 'auto', output_dir: 'dist',
@@ -96,11 +96,43 @@ describe('Project settings', () => {
     expect(screen.getByDisplayValue('build')).toBeInTheDocument()
   })
 
+  it('saves how many artifacts to keep, and empty as the site default', async () => {
+    api.project.get.mockResolvedValue(project({ keep_artifacts: 3 }))
+    openSettings()
+    const field = await screen.findByLabelText('Artifacts to keep')
+    expect(field).toHaveValue('3')
+    const save = async () => {
+      api.project.update.mockClear()
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: /Save as defaults/ }))
+      })
+      await waitFor(() => expect(api.project.update).toHaveBeenCalledTimes(1))
+      return api.project.update.mock.calls[0][1].keep_artifacts
+    }
+
+    fireEvent.change(field, { target: { value: '' } })
+    expect(screen.getByText(/^Site default\. The newest 10 artifacts/)).toBeInTheDocument()
+    expect(await save()).toBeNull()
+  })
+
+  it('says that 0 keeps artifacts by age, and saves it', async () => {
+    api.project.get.mockResolvedValue(project())
+    openSettings()
+    fireEvent.change(await screen.findByLabelText('Artifacts to keep'), { target: { value: '0' } })
+    expect(screen.getByText(/^Artifacts are deleted by age/)).toBeInTheDocument()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Save as defaults/ }))
+    })
+    await waitFor(() => expect(api.project.update).toHaveBeenCalledTimes(1))
+    expect(api.project.update.mock.calls[0][1].keep_artifacts).toBe(0)
+  })
+
   it('lets only its creator or a project manager save', async () => {
     api.project.get.mockResolvedValue(project({ can_edit: false }))
     openSettings()
     expect(await screen.findByRole('button', { name: /Save as defaults/ })).toBeDisabled()
     expect(screen.getByText(/Only tony or a project manager/)).toBeInTheDocument()
+    expect(screen.getByLabelText('Artifacts to keep')).toBeDisabled()
   })
 
   it('shows packwright.toml settings read-only, with the line, and never saves them over the project\'s', async () => {

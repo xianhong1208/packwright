@@ -195,12 +195,18 @@ age. It first runs about a minute after start-up and never touches running or qu
 | Variable | Default | Description |
 |---|---|---|
 | `WORKSPACE_CLEANUP_ENABLED` | `true` | Run the periodic workspace sweep. Disabling it means workspaces accumulate until deleted by hand. |
-| `WORKSPACE_SUCCESS_TTL_DAYS` | `7` | Days after a successful build ends before its workspace (for a local-mode build, its kept copy of the output) is deleted. Because a non-Docker output is downloaded from there, **this is also how long that output stays downloadable**. |
+| `WORKSPACE_SUCCESS_TTL_DAYS` | `7` | For builds that `ARTIFACTS_KEEP_PER_PROJECT` does not cover: days after a successful build ends before its workspace (for a local-mode build, its kept copy of the output) is deleted. Because a non-Docker output is downloaded from there, **this is also how long that output stays downloadable**. |
 | `WORKSPACE_FAILED_TTL_DAYS` | `30` | Days to keep the workspace of a failed or cancelled build, longer by default so there is time to investigate. |
 | `WORKSPACE_ORPHAN_TTL_DAYS` | `2` | Days to keep directories under `GIT_WORKSPACE_DIR` that have no matching build in history (usually left by an interrupted clone), judged by modification time. |
 | `WORKSPACE_CLEANUP_INTERVAL_HOURS` | `6` | Hours between sweeps (minimum 1). The same loop also runs the Docker-image and refresh-token cleanups. |
 | `WORKSPACE_SHRINK_ON_SUCCESS` | `true` | After a successful non-Docker build, delete everything in its workspace except the output directory (source, `.venv`, `.git`), keeping the download working while reclaiming most of the space. |
 | `WORKSPACE_DOCKER_DELETE_ON_SUCCESS` | `true` | After a successful Docker build, delete the whole workspace, since the exported image in `DOCKER_IMAGES_DIR` already holds the result. |
+
+## Artifacts per project
+
+| Variable | Default | Description |
+|---|---|---|
+| `ARTIFACTS_KEEP_PER_PROJECT` | `10` | How many artifacts of its successful builds each project keeps: the newest stay downloadable however old they are, and older ones are deleted for good after the project's next build or at the next sweep. A project can set its own number (Settings → General → *Artifacts to keep*). `0` keeps artifacts by age instead (`WORKSPACE_SUCCESS_TTL_DAYS`, `DOCKER_IMAGES_TTL_DAYS`), which is always the rule for builds filed under no project. An exported image and any other output count alike. Logs, checksums and SBOMs are never deleted. `WORKSPACE_CLEANUP_ENABLED` and `DOCKER_IMAGES_CLEANUP_ENABLED` turned off stop this deletion too. |
 
 ## Refresh token retention
 
@@ -217,8 +223,8 @@ with `docker load -i <file>`.
 |---|---|---|
 | `DOCKER_EXPORT_COMPRESS_THREADS` | `32` | Threads used to compress the exported image when `pigz` is installed. Plain `gzip` is single-threaded and takes minutes on multi-GB images. Kept below "all cores" so exports do not starve concurrent builds; ignored (falls back to `gzip`) when `pigz` is not installed. |
 | `DOCKER_IMAGES_DIR` | `./data/docker_images` (relative to the launch directory) | Where exported images (`<task-id>.tar.gz`) are written and downloaded from. Set an absolute path to move them to a larger disk. |
-| `DOCKER_IMAGES_CLEANUP_ENABLED` | `true` | Periodically delete exported images older than `DOCKER_IMAGES_TTL_DAYS`. Runs in the same background loop as the workspace sweep. |
-| `DOCKER_IMAGES_TTL_DAYS` | `30` | Days an exported image stays available for download, judged by file modification time (the export time). |
+| `DOCKER_IMAGES_CLEANUP_ENABLED` | `true` | Periodically delete exported images beyond the number their project keeps, or older than `DOCKER_IMAGES_TTL_DAYS`. Runs in the same background loop as the workspace sweep. |
+| `DOCKER_IMAGES_TTL_DAYS` | `30` | For builds that `ARTIFACTS_KEEP_PER_PROJECT` does not cover: days an exported image stays available for download, judged by file modification time (the export time). |
 
 ## Checksums, manifest and SBOM
 

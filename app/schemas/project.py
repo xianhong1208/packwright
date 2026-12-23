@@ -46,6 +46,9 @@ class FromFile(BaseModel):
 
 class ProjectDetail(ProjectSummary):
     config: BuildConfig
+    # None follows the site's number (keep_artifacts_default); 0 keeps by age.
+    keep_artifacts: int | None = None
+    keep_artifacts_default: int
     history: list[BuildBrief] = Field(default_factory=list)
     # None when the latest build that read its source found no packwright.toml.
     from_file: FromFile | None = None
@@ -54,6 +57,8 @@ class ProjectDetail(ProjectSummary):
 class ProjectUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     config: BuildConfig | None = None
+    # Sent as null: back to the site's number. Left out: unchanged.
+    keep_artifacts: int | None = Field(default=None, ge=0, le=1000)
 
 
 class ProjectBuildRequest(BaseModel):

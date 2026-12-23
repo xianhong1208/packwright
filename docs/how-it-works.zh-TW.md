@@ -75,11 +75,11 @@ DATABASE_URL=sqlite+aiosqlite:////srv/packwright/packwright.db
 
 把 `GIT_WORKSPACE_DIR` 和 `BOOTSTRAP_UV_CACHE_DIR` 放在同一個檔案系統,`uv` 安裝相依時才能用 hardlink 而非複製。
 
-**保留期限**——背景清理會依 TTL 回收磁碟,避免無限成長。由於非 Docker 產物是從工作區下載的,成功 TTL 同時等於*產物可下載的期限*:
+**保留期限**——每個專案保留最近幾次成功建置的產物,不論多舊,預設 10 份(`ARTIFACTS_KEEP_PER_PROJECT`,或專案設定的 *Artifacts to keep*)。更舊的會在該專案下次建置完成後刪除,或由背景清理刪除。不適用份數的建置(失敗的、不屬於任何專案的,以及設為 `0` 的專案)依天數清理:
 
 | 變數 | 預設 | 保留內容 |
 |---|---|---|
-| `WORKSPACE_SUCCESS_TTL_DAYS` | `7` | 成功的非 Docker 工作區(即產物可下載多久)。 |
+| `WORKSPACE_SUCCESS_TTL_DAYS` | `7` | 成功的非 Docker 工作區,產物就放在裡面。 |
 | `WORKSPACE_FAILED_TTL_DAYS` | `30` | 失敗 / 取消的工作區(保留較久以便除錯)。 |
 | `DOCKER_IMAGES_TTL_DAYS` | `30` | 匯出的 image tarball。 |
 

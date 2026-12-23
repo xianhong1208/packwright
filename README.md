@@ -72,6 +72,8 @@ what comes next.
   wrong types, paths outside the project and anything secret-like fail the build at its first stage, naming the
   key and line. Every build shows each setting and where it came from, and the project's settings mark what the
   file sets as read-only. A [JSON Schema](docs/packwright.schema.json) gives editors completion.
+- **Artifacts by count.** Each project keeps the outputs of its last 10 successful builds, or the number you set,
+  however old they are; older ones are deleted, so the disk stops filling up.
 - **Live logs and history.** Every build streams over WebSocket; a finished build keeps the exact
   settings that produced it, so a rebuild does the same thing.
 - **Notifications.** A project can send how its builds end to Discord, Slack or any URL that takes JSON:
