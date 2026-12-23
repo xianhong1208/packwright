@@ -6,6 +6,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
 
 ## [Unreleased]
 
+### Added
+- Each project keeps the artifacts of its newest successful builds, 10 by default, however old they are (#8). Older
+  ones are deleted after the project's next build, or by the background sweep. `ARTIFACTS_KEEP_PER_PROJECT` sets the
+  number for all projects, *Artifacts to keep* in a project's settings (`keep_artifacts` in the API) for one; `0`
+  keeps them by age as before. Failed builds and builds of no project still go by age. Logs, checksums and SBOMs
+  stay. An output being downloaded is not deleted. Migration `a7c3e9b1d5f4` adds `projects.keep_artifacts`.
+
+### Changed
+- A download whose output has been deleted says so for Git and Docker builds too, instead of "Output directory not
+  found" or "Docker image export not found".
+
+### Upgrade notes
+- **Artifacts beyond the newest 10 of a project are deleted** about a minute after the first start, also ones less
+  than 7 days old (30 for Docker images), and cannot be restored. To keep more, set `ARTIFACTS_KEEP_PER_PROJECT`
+  before starting the new version; `0` keeps the old behaviour. In turn, the newest 10 no longer expire, so a server
+  with many projects may use more disk.
+
 ## [1.5.0] — 2026-12-23
 
 ### Added

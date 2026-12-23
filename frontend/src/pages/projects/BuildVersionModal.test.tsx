@@ -15,7 +15,7 @@ import BuildVersionModal from './BuildVersionModal'
 const project = (over: Partial<ProjectDetail> = {}): ProjectDetail => ({
   id: 7, name: 'shop', project_type: 'backend_only', source_type: 'local', source: '/srv/shop',
   created_by: 'tony', created_at: '2026-11-01T00:00:00', updated_at: '2026-11-01T00:00:00',
-  builds: 1, latest: null, last_passed: null, can_edit: true,
+  builds: 1, latest: null, last_passed: null, can_edit: true, keep_artifacts: null, keep_artifacts_default: 10,
   config: { pack_mode: 'external', onefile: true, verify_after_build: true, docker_enabled: false, git_ref: '', git_ref_type: 'branch' } as ProjectDetail['config'],
   history: [{ task_id: 'old', version: '1.2.0', status: 'completed', user_name: 'mei', start_time: '2026-11-05T00:00:00', end_time: null }],
   ...over,

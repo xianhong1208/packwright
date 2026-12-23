@@ -15,6 +15,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_db
 from app.models.project import Project
 from app.models.task import Task
@@ -85,6 +86,8 @@ async def get_project(project_id: int, db: DB, current_user: AuthUser, _: None =
     return ProjectDetail(
         **_summary(project, builds, current_user),
         config=config_for_build(project, {}),
+        keep_artifacts=project.keep_artifacts,
+        keep_artifacts_default=max(0, get_settings().artifacts_keep_per_project),
         history=[_brief(b) for b in builds],
         from_file=_from_file(builds),
     )
@@ -127,6 +130,8 @@ async def update_project(
         project.project_type = request.config.project_type.value
         project.source_type = request.config.source_type.value
         project.source = source_of(request.config)
+    if "keep_artifacts" in request.model_fields_set:
+        project.keep_artifacts = request.keep_artifacts
     await db.commit()
     await db.refresh(project)
     return await get_project(project.id, db, current_user)

@@ -33,6 +33,9 @@ class Project(Base):
     source: Mapped[str] = mapped_column(String(1000), nullable=False)
     # Default settings for a new build: a BuildConfig dump.
     config: Mapped[dict] = mapped_column(JSON, nullable=False)
+    # Artifacts of successful builds to keep (artifact_retention). NULL: the site's
+    # ARTIFACTS_KEEP_PER_PROJECT; 0: by age instead.
+    keep_artifacts: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False

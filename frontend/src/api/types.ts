@@ -141,6 +141,9 @@ export interface EffectiveSettings {
 
 export interface ProjectDetail extends ProjectSummary {
   config: BuildConfig
+  /** Artifacts of passed builds to keep; null follows the site's number, 0 keeps them by age. */
+  keep_artifacts: number | null
+  keep_artifacts_default: number
   history: BuildBrief[]
   /** What the latest build that read its source took from packwright.toml: read-only here. */
   from_file?: { task_id: string; commit_sha: string | null; fields: Partial<Record<keyof BuildConfig, FileKey>> } | null

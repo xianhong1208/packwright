@@ -56,3 +56,34 @@ async def test_tc_fail_037_the_stored_preflight_reaches_the_diagnosis(mocker, tm
 
     report = merge.await_args.args[1]
     assert report["diagnosis"][0]["problem"] == "The project has no .venv, so its packages were not bundled"
+
+
+@pytest.mark.unit
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,trims", [(TaskStatus.COMPLETED, True), (TaskStatus.FAILED, False)])
+async def test_tc_art_010_a_passed_build_trims_its_project(mocker, tmp_path, status, trims):
+    """TC-ART-010: start_build_task — the end of a passed build removes its project's artifacts beyond the number it
+    keeps, and an error there does not reach the build."""
+    tm = build_dispatcher.task_manager
+    mocker.patch.object(tm, "get_task", mocker.AsyncMock(
+        return_value=mocker.Mock(status=status, stage="verify", result=None, project_id=7)))
+    for name in ("update_task", "merge_result"):
+        mocker.patch.object(tm, name, mocker.AsyncMock())
+    log = mocker.patch.object(tm, "append_log", mocker.AsyncMock())
+    mocker.patch.object(tm, "get_logs", mocker.AsyncMock(return_value=[]))
+
+    @contextlib.asynccontextmanager
+    async def nothing(*_a):
+        yield mocker.MagicMock()
+
+    mocker.patch("app.database.async_session", nothing)
+    mocker.patch.object(build_dispatcher, "_project_turn", nothing)
+    mocker.patch.object(build_dispatcher, "dispatch_build", mocker.AsyncMock())
+    mocker.patch.object(build_dispatcher, "_config_stage", mocker.AsyncMock(side_effect=lambda tid, cfg, root: cfg))
+    mocker.patch.object(build_dispatcher.notifications, "notify_build_soon")
+    trim = mocker.patch("app.services.artifact_retention.trim_project", mocker.AsyncMock(side_effect=OSError("disk")))
+
+    await build_dispatcher.start_build_task("t-8", BuildConfig(project_path=str(tmp_path)))
+
+    assert [c.args for c in trim.await_args_list] == ([(7,)] if trims else [])
+    assert any("disk" in c.args[1] for c in log.await_args_list) is trims

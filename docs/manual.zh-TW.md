@@ -206,7 +206,7 @@ LOCAL_SOURCE_ROOTS=/srv/projects,/data/builds
   不要把自己的檔案放在輸出目錄裡。
 - 建置成功後,輸出會另存一份到 `GIT_WORKSPACE_DIR/<task-id>/<輸出目錄>`(同一個檔案系統時用 hard
   link,不多佔空間),下載的是這一份,不是專案資料夾當下的內容 —— 之後同一個資料夾再建置,也不會
-  改變前一次建置下載到的東西。這份保留期限同 Git 模式(`WORKSPACE_SUCCESS_TTL_DAYS`)。
+  改變前一次建置下載到的東西。保留規則同 Git 模式。
 
 ### Git URL
 
@@ -578,7 +578,7 @@ Queued → Config → Preflight → Compile → Bundle → Verify
 - 實作上前端先換一張**下載票證**(30 分鐘有效、只綁定這個建置與這個使用者、不能呼叫其他 API),
   兌換時會重新檢查帳號是否仍啟用、權限是否仍在。
 - 非 Docker 產物是從這次建置的工作區即時打包的(本機模式是建置完成時另存的那一份),所以
-  **工作區被清掉後就無法下載**:成功建置預設保留 `WORKSPACE_SUCCESS_TTL_DAYS`(7 天)。
+  **工作區被清掉後就無法下載**:每個專案預設保留最近 10 份,見[自動清理](#自動清理)。
   這個版本以前的本機建置沒有另存,仍從專案的輸出目錄打包。
 - 腳本可以直接呼叫 `GET /api/history/{id}/download`(帶 `Authorization` header)。
 - 每次成功的建置都附有 `SHA256SUMS`、`manifest.json` 與 SBOM(`sbom.cdx.json`)。非 Docker 的壓縮檔裡就有,放在輸出目錄旁邊;
@@ -598,7 +598,7 @@ Queued → Config → Preflight → Compile → Bundle → Verify
 - 專案的 `.env` **不會**被打包進 image;執行容器時用 `--env-file` 或 `-e` 傳入。
 - 資料目錄會被 `COPY` 進 image。
 - 安裝 `pigz` 時以多執行緒壓縮(`DOCKER_EXPORT_COMPRESS_THREADS`),否則退回單執行緒 gzip。
-- image 檔保留 `DOCKER_IMAGES_TTL_DAYS`(預設 30 天)。
+- 每個專案預設保留最近 10 份 image 檔(與其他產物合計),見[自動清理](#自動清理)。
 
 ```bash
 docker load -i my-service.tar.gz
@@ -798,16 +798,23 @@ data/
 
 ### 自動清理
 
-背景排程每 `WORKSPACE_CLEANUP_INTERVAL_HOURS` 小時執行一次:
+**每個專案保留最近 N 份產物。** 只算成功建置的產物(下載檔或 Docker image),預設 10 份,不論多舊都能下載。超過的會在該專案下次建置
+完成後刪除,或在下一次背景清理時刪除,**刪除後無法復原**;日誌、校驗碼與 SBOM 會一直保留。
+
+- 全站預設:`ARTIFACTS_KEEP_PER_PROJECT`。
+- 單一專案:專案設定 → **General** → **Artifacts to keep**(0–1000)。留空就用全站預設。
+- 設為 `0` 就不看份數,改依下表的天數清理。
+
+背景排程每 `WORKSPACE_CLEANUP_INTERVAL_HOURS` 小時執行一次。下表標「份數」的項目,只有在不屬於任何專案或份數設為 0 時才看天數:
 
 | 對象 | 保留 |
 |---|---|
-| Git 模式成功建置(非 Docker) | 完成時立刻只留下輸出;`WORKSPACE_SUCCESS_TTL_DAYS`(7 天)後刪除。**這也是可下載的期限** |
-| 本機模式成功建置(非 Docker)另存的輸出 | `WORKSPACE_SUCCESS_TTL_DAYS`(7 天)。專案資料夾裡的輸出不會被清理 |
+| Git 模式成功建置(非 Docker) | 完成時立刻只留下輸出;之後依份數,或 `WORKSPACE_SUCCESS_TTL_DAYS`(7 天) |
+| 本機模式成功建置(非 Docker)另存的輸出 | 依份數,或 `WORKSPACE_SUCCESS_TTL_DAYS`(7 天)。專案資料夾裡的輸出不會被清理 |
 | Git 模式成功建置(Docker) | 完成時立刻刪除工作區(image 檔已另存) |
 | 失敗 / 取消的建置 | `WORKSPACE_FAILED_TTL_DAYS`(30 天),留著方便除錯 |
 | 找不到對應紀錄的目錄 | `WORKSPACE_ORPHAN_TTL_DAYS`(2 天) |
-| Docker image 檔 | `DOCKER_IMAGES_TTL_DAYS`(30 天) |
+| Docker image 檔 | 依份數,或 `DOCKER_IMAGES_TTL_DAYS`(30 天) |
 | 過期的 refresh token | 失效後 `REFRESH_TOKEN_RETENTION_DAYS`(7 天) |
 
 建置紀錄本身永久保存。
@@ -815,7 +822,7 @@ data/
 ### 備份
 
 資料庫裡有無法從程式碼重建的東西:建置紀錄(含每次的完整設定)、使用者與角色、稽核與登入紀錄。
-工作區與產物有 TTL,重跑建置就會回來;這些不會。
+工作區與產物會定期清理,重跑建置就會回來;這些不會。
 
 `scripts/backup_db.sh` 會用服務本身的設定找到資料庫(`DATABASE_URL` → `DB_*` → 預設的 SQLite 檔),
 SQLite 與 PostgreSQL 都支援,適合放進 cron:
@@ -1006,8 +1013,8 @@ Nuitka 沒抓到動態 import:把套件填進 **Include packages**,或關閉 ant
 **編譯時記憶體不足**
 降低 **CPU jobs**,或改用 External 模式。
 
-**下載顯示 Output directory not found**
-工作區已被清理(超過 `WORKSPACE_SUCCESS_TTL_DAYS`),重新建置一次。
+**下載顯示 This build's output has been cleaned up**
+產物已超過專案保留的份數(或天數)而被刪除,重新建置一次。要留更多份,調整專案設定的 **Artifacts to keep**。
 
 **打包出來的前端 Docker 服務回 504**
 是 nginx 的閒置逾時,不是後端當掉,見[快速上手的說明](./quickstart.zh-TW.md#逾時到底在算什麼這題最多人踩)。
