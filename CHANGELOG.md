@@ -6,6 +6,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-23
+
 ### Added
 - Every successful build comes with `SHA256SUMS`, `manifest.json` and a CycloneDX 1.6 SBOM, `sbom.cdx.json` (#7).
   They are in the download beside the output directory (never inside it, so a published frontend does not expose
