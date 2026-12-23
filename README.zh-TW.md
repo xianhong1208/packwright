@@ -16,8 +16,9 @@ pnpm 或 bun 建置前端、把兩者打包在一起，還能把結果匯出成 
 
 ## 最新消息
 
-**1.3.1**（2026-11-09）修正全面檢查後找到的問題：變更角色不會再讓所有人都被鎖在外面，本機建置下載到的只會是那一次的產出，進入點
-必須在專案裡，git 不會用到伺服器自己的 git 登入，一般瀏覽也不會再撞到速率限制。1.3.0 讓建置看不到服務本身的密鑰。詳見
+**1.5.0**（2026-12-23）讓每次建置都附上 `SHA256SUMS`、manifest 與 CycloneDX SBOM，Packwright image 可以做 Docker 建置，編譯出來的
+程式也不會再混入 Packwright 自己的套件。1.4.0 加入 webhook、排程建置、API token 與 `packwright.toml`。預設資料庫改了名稱，升級前請先看
+升級說明。詳見
 [CHANGELOG.md](CHANGELOG.md)，接下來的計畫見 [ROADMAP.zh-TW.md](ROADMAP.zh-TW.md)。
 
 ## 主要功能

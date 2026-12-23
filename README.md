@@ -19,10 +19,10 @@ versions, accounts and role-based permissions.
 
 ## What's new
 
-**1.3.1** (2026-11-09) fixes what a full review found: a role change can no longer lock everyone out, a
-local build's download is that build's output only, the entry point must be inside the project, git
-never uses the server's own git login, and browsing no longer hits the rate limit. 1.3.0 stopped builds
-from seeing the service's secrets. See [CHANGELOG.md](CHANGELOG.md), and [ROADMAP.md](ROADMAP.md) for
+**1.5.0** (2026-12-23) adds `SHA256SUMS`, a manifest and a CycloneDX SBOM to every build, makes Docker
+builds work in the Packwright image, and keeps Packwright's own packages out of compiled programs.
+1.4.0 added webhooks, scheduled builds, API tokens and `packwright.toml`. Before upgrading, read the
+upgrade notes: the default database has a new name. See [CHANGELOG.md](CHANGELOG.md), and [ROADMAP.md](ROADMAP.md) for
 what comes next.
 
 ## Key features
