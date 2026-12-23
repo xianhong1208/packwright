@@ -38,6 +38,7 @@
 | `GIT_WORKSPACE_DIR` | `./data/workspace` | clone 與建置工作區位置;每次非 Docker 建置的產物(含本機建置)都另存在這裡,下載也從這裡。 |
 | `DOCKER_IMAGES_DIR` | `./data/docker_images` | 匯出的 Docker image(`.tar.gz`)寫入位置。 |
 | `NUITKA_CACHE_DIR` | *(空 → `~/.cache/Nuitka`)* | Nuitka 的快取,包含讓重建變快的 ccache 儲存區。 |
+| `UV_CACHE_MAX_GB` / `FRONTEND_CACHE_MAX_GB` | `10` / `5` | uv 下載快取,以及 npm、yarn、pnpm、bun 合計下載快取的大小上限(GiB),[詳細說明](configuration.md#download-caches)。 |
 | `LOCAL_SOURCE_ROOTS` | *(空)* | 本機來源可讀取的絕對路徑前綴(CSV);留空則停用本機模式。 |
 | `UV_BIN` / `PRE_BUILD_PATH` | 自動 | uv 路徑與 subprocess PATH;留空自動偵測。 |
 | `BUILD_ENV_PASSTHROUGH` | *(空)* | 額外讓建置看得到的主機環境變數(CSV)。建置只拿得到基本變數、proxy/CA 設定與工具設定(`NPM_CONFIG_*`、`DOCKER_*` 等),拿不到服務自己的密鑰。 |
@@ -57,7 +58,9 @@ data/
 ├── packwright.db       # SQLite 資料庫(使用者、角色、歷史、Git 憑證)
 ├── workspace/          # 每個建置一個目錄:clone、.venv、以及編譯產物
 ├── docker_images/      # 匯出的 Docker image,檔名為 <task-id>.tar.gz
-└── build_records/      # 每個建置一個目錄:SHA256SUMS、manifest.json、sbom.cdx.json
+├── build_records/      # 每個建置一個目錄:SHA256SUMS、manifest.json、sbom.cdx.json
+├── uv-cache/           # uv 下載的套件(有大小上限,沒有建置在跑時可以直接刪)
+└── frontend-cache/     # npm、yarn、pnpm、bun 下載的套件(同上)
 ```
 
 **建置完成後產物在哪:**

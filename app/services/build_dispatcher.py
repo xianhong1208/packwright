@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.task import BuildConfig, TaskStatus, ProjectType, SourceType
-from app.services import notifications
+from app.services import download_caches, notifications
 from app.services.build_records import discard as discard_records
 from app.services.build_records import write_records
 from app.services.paths import safe_join
@@ -36,15 +36,46 @@ def builds_in_slot() -> int:
     return _builds_in_slot
 
 
+# Set while something that must not overlap a build runs; builds wait for it.
+_builds_paused: asyncio.Event | None = None
+# Set by the last build to leave its slot, for whoever waits for that.
+_builds_ended: asyncio.Event | None = None
+
+
 @contextlib.asynccontextmanager
-async def _holding_slot():
+async def _holding_slot(task_id: str | None = None):
     """Count a build as running for as long as it holds its slot, however it ends."""
     global _builds_in_slot
+    if _builds_paused is not None and task_id:
+        await task_manager.append_log(task_id, "Waiting for the download caches to be cleaned...")
+    # No await between the last check and the count: no_builds() relies on it.
+    while _builds_paused is not None:
+        await _builds_paused.wait()
     _builds_in_slot += 1
     try:
         yield
     finally:
         _builds_in_slot -= 1
+        if _builds_in_slot == 0 and _builds_ended is not None:
+            _builds_ended.set()
+
+
+@contextlib.asynccontextmanager
+async def no_builds():
+    """Wait until no build holds a slot, then keep new ones waiting. For one caller at a time."""
+    global _builds_paused, _builds_ended
+    try:
+        while _builds_in_slot:
+            _builds_ended = asyncio.Event()
+            await _builds_ended.wait()
+    finally:
+        _builds_ended = None
+    _builds_paused = asyncio.Event()
+    try:
+        yield
+    finally:
+        _builds_paused.set()
+        _builds_paused = None
 
 
 def _get_semaphore() -> asyncio.Semaphore:
@@ -530,11 +561,11 @@ async def _prepare_venv(
         "LC_ALL": "C.UTF-8",
         "NO_COLOR": "1",  # disable ANSI output in uv logs
     }
-    if settings.bootstrap_uv_cache_dir:
-        bootstrap_env["UV_CACHE_DIR"] = settings.bootstrap_uv_cache_dir
+    if uv_cache := download_caches.uv_cache_dir():
+        bootstrap_env["UV_CACHE_DIR"] = str(uv_cache)
         # Ensure cache dir exists; uv would create it but we want a clear
         # error immediately if the path is broken.
-        Path(settings.bootstrap_uv_cache_dir).mkdir(parents=True, exist_ok=True)
+        uv_cache.mkdir(parents=True, exist_ok=True)
 
     timeout = float(settings.venv_bootstrap_timeout)
     # "auto" means "let uv choose from the project's requires-python /
@@ -870,7 +901,7 @@ async def _run_in_slot(
     await task_manager.update_task(task_id, "status_msg", "Queued — waiting for build slot...")
     await task_manager.append_log(task_id, "Waiting for available build slot...")
 
-    async with sem, _holding_slot():
+    async with sem, _holding_slot(task_id):
         # The user may have cancelled while this task sat in the queue —
         # without this check the CANCELLED status would be silently
         # overwritten by RUNNING and the build would execute anyway.

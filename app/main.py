@@ -1,6 +1,7 @@
 """FastAPI application entry point."""
 
 import asyncio
+import contextlib
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -27,7 +28,7 @@ from app.api.websocket import router as websocket_router
 from app.config import get_settings
 from app.database import close_db, init_db
 from app.middleware.rate_limiter import RateLimitMiddleware, RateLimitConfig
-from app.services import workspace_cleanup
+from app.services import download_caches, workspace_cleanup
 
 settings = get_settings()
 
@@ -113,6 +114,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         workspace_cleanup.cleanup_loop(),
         name="workspace_cleanup_loop",
     )
+    # Background task: the size caps of the uv and frontend caches.
+    cache_sweep_task = asyncio.create_task(download_caches.sweep_loop(), name="download_cache_sweep")
     # Background task: scheduled builds (off with SCHEDULES_ENABLED=false).
     from app.services.schedules import scheduler_loop
     scheduler_task = asyncio.create_task(scheduler_loop(), name="scheduler_loop")
@@ -120,6 +123,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         yield
     finally:
         # Shutdown
+        cache_sweep_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await cache_sweep_task
         scheduler_task.cancel()
         try:
             await scheduler_task

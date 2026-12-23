@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.schemas.task import BuildConfig, FrontendBuildTool
 from app.services.source_guard import SourceGuard
 from app.services.task_manager import task_manager
+from app.services import download_caches
 from app.services.build_env import build_environment
 from app.services.process_runner import is_cancelled, run_step
 
@@ -241,7 +242,7 @@ async def _run_frontend_build(
     else:
         await task_manager.append_log(task_id, f"Command: {' '.join(install_cmd)}")
 
-        success = await _run_command(task_id, install_cmd, fe_path)
+        success = await _run_command(task_id, install_cmd, fe_path, tool)
         if not success:
             await _log_step_failure(task_id, "Error: Failed to install dependencies")
             return False
@@ -261,7 +262,7 @@ async def _run_frontend_build(
     build_cmd = build_command(tool, config.frontend_build_command)
     await task_manager.append_log(task_id, f"Command: {' '.join(build_cmd)}")
 
-    success = await _run_command(task_id, build_cmd, fe_path)
+    success = await _run_command(task_id, build_cmd, fe_path, tool)
     if not success:
         await _log_step_failure(task_id, "Error: Frontend build failed")
         return False
@@ -294,6 +295,7 @@ async def _run_command(
     task_id: str,
     cmd: list[str],
     cwd: Path,
+    tool: FrontendBuildTool,
     timeout: float = FRONTEND_CMD_TIMEOUT,
 ) -> bool:
     """Run a command with PTY for proper output handling.
@@ -314,7 +316,9 @@ async def _run_command(
     try:
         result = await run_step(
             task_id, cmd, cwd=cwd, timeout=timeout,
-            env=build_environment({"TERM": "xterm-256color", "CI": "true"}),
+            env=download_caches.frontend_environment(
+                tool, build_environment({"TERM": "xterm-256color", "CI": "true"})
+            ),
         )
     except OSError as e:  # e.g. the tool vanished between the PATH check and here
         await task_manager.append_log(task_id, f"Error running command: {e}")

@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 from pytest_mock import MockerFixture
 
+from app.schemas.task import FrontendBuildTool
 from app.services.build_env import build_environment
 
 SECRETS = {
@@ -130,9 +131,10 @@ class TestBuildStepsUseIt:
         from app.services import frontend_worker
 
         run = mocker.patch.object(frontend_worker, "run_step", mocker.AsyncMock(return_value=mocker.Mock(ok=True)))
-        await frontend_worker._run_command("t1", ["npm", "run", "build"], tmp_path)
+        await frontend_worker._run_command("t1", ["npm", "run", "build"], tmp_path, FrontendBuildTool.NPM)
 
         env = run.call_args.kwargs["env"]
+        assert env.pop("npm_config_cache").endswith("/data/frontend-cache/npm")
         assert env == {"PATH": "/usr/bin", "TERM": "xterm-256color", "CI": "true"}
 
     @pytest.mark.unit
