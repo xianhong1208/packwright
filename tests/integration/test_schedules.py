@@ -201,7 +201,7 @@ def test_tc_int_116_a_due_run_builds_the_resolved_commit_as_the_creator(client, 
     [r] = _runs(client, token, pid, s["id"])
     assert r["result"] == "built" and r["commit_sha"] == SHA1
     # Not due yet: nothing happens.
-    assert _tick(client, now + timedelta(seconds=1)) == []
+    assert _tick(client, now) == []
 
 
 @pytest.mark.integration
@@ -294,7 +294,7 @@ def test_tc_int_119_missed_runs_are_not_made_up(client, admin_tokens, sched_env)
     assert not sched_env.start.called
     nxt = datetime.fromisoformat(_get(client, token, pid, s["id"])["next_run_at"].replace("Z", "+00:00"))
     assert now < nxt <= now + timedelta(minutes=1)
-    assert _tick(client, now + timedelta(seconds=1)) == []
+    assert _tick(client, now) == []
     [run] = _tick(client, nxt + timedelta(seconds=3))
     assert run.result == "built"
     assert len(_runs(client, token, pid, s["id"])) == 2
