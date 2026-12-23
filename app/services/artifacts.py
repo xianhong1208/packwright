@@ -24,10 +24,21 @@ from __future__ import annotations
 
 import os
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from app.schemas.task import BuildConfig, ProjectType
-from app.services.paths import UnsafePathError, git_workspace, safe_join
+from app.services.packwright_toml import built_config
+from app.services.paths import (
+    UnsafePathError,
+    docker_export_path,
+    download_name,
+    git_workspace,
+    legacy_docker_export_path,
+    safe_join,
+    task_source_root,
+)
 
 # Recorded on the task's result once its output is kept, so the download knows
 # to serve the copy (and that a missing copy has expired, rather than falling
@@ -129,3 +140,47 @@ def keep_output(task_id: str, project_path: Path, config: BuildConfig) -> Path |
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, destination, symlinks=True, copy_function=_link_or_copy)
     return destination
+
+
+class OutputGone(LookupError):
+    """The build's output is not on disk any more, or never was; the message says which."""
+
+
+@dataclass(frozen=True)
+class StoredOutput:
+    """What a completed build left: an exported image file, or an output directory."""
+
+    path: Path
+    name: str  # what it downloads as, without the .tar.gz
+    arcname: str  # the output directory's name inside the archive
+
+
+def stored_output(task: Any) -> StoredOutput:
+    """Where a completed build's output is (a history row). Raises OutputGone, or
+    UnsafePathError when the build's output directory points outside its folder."""
+    # What the build was made with: packwright.toml may have changed the output
+    # directory, the image name or whether it is an image at all.
+    config = built_config(task.effective_config, task.config) or {}
+    project_path = task_source_root(task.task_id, config)
+    kept = bool((task.result or {}).get(KEPT_OUTPUT_KEY))
+    if kept:
+        # A local build's own copy of its output, not the folder, which by now
+        # may hold a later build's files.
+        project_path = git_workspace(task.task_id)
+    directory = config.get("output_dir", "dist")
+    output = safe_join(project_path, directory)
+    gone = "This build's output has been cleaned up; build it again"
+
+    if config.get("docker_enabled"):
+        image = docker_export_path(task.task_id)
+        if not image.exists() and config.get("docker_image_name"):
+            # Exports made before files were keyed by task were named after the
+            # image. Only an explicit image name is trusted for the fallback.
+            image = legacy_docker_export_path(config["docker_image_name"])
+        if not image.exists():
+            raise OutputGone(gone)
+        return StoredOutput(image, download_name(config.get("docker_image_name", "") or task.project_name, task.version), "")
+
+    if not output.is_dir():
+        raise OutputGone(gone if kept or config.get("source_type") == "git" else "Output directory not found")
+    return StoredOutput(output, download_name(config.get("output_name", "") or task.project_name, task.version), directory)

@@ -285,6 +285,23 @@ schedule)、Git 建置的 commit、花了多久;JSON 內容另有 `trigger` 與�
 - 加好之後按 **Send test** 確認訊息送得到;每個對象會顯示最後一次送出的結果,送不出去時會寫原因。
 - 通知在建置結束後才送,不佔建置名額;對方沒回應時會再試一次,不影響建置本身。
 
+### 發布到 GitHub 或 Gitea Release
+
+專案設定的 **Releases** 分頁可以指定一個 repo,把建置好的檔案放到它的 Release:
+
+1. 選 **GitHub** 或 **Gitea / Forgejo**,貼上 repo 網址。
+2. 貼上能寫入這個 repo 的 token。GitHub 用 fine-grained token,只選這個 repo,權限 *Contents: Read and write*;Gitea 的
+   repository 權限選 *Read and Write*。
+3. 按 **Save**,會順便檢查 token 能不能寫入。之後可以按 **Check access** 再檢查一次。
+
+- **從 tag 建置**成功後會自動發布到該 tag 的 Release,可以在分頁上關閉。
+- **其他成功的建置**到建置頁的 **Release** 區塊,確認 tag 後按 **Publish**。
+- 新建的 Release 預設是**草稿**,要到 GitHub 或 Gitea 上公開;想直接公開,就關掉 *Create releases as drafts*。
+- 已經發布的同名檔案**不會被覆蓋**,建置頁會說明是哪個檔案。
+- 誰能設定與手動發布:專案建立者或有 `project:manage` 權限的人。token 加密儲存,只給這個專案用;換成另一台伺服器時要重新輸入。
+
+發布哪些檔案、tag 不存在時怎麼處理,見[運作方式](how-it-works.zh-TW.md#發布到-release)。
+
 ### Webhook(push 或 tag 時自動建置)
 
 專案設定的 **Webhooks** 分頁(只限從 Git URL 建置的專案)。push 到 repo 時,Packwright 會建置**被推上來的那一個
@@ -984,6 +1001,10 @@ gunzip -c packwright-<時間>.sql.gz | psql -h HOST -U USER -d DBNAME    # Postg
 | GET / POST | `/api/projects/{id}/notifications` | `task:create`(新增限建立者或 `project:manage`) | 專案的通知對象 |
 | PATCH / DELETE | `/api/projects/{id}/notifications/{nid}` | 建立者或 `project:manage` | 修改或移除通知對象 |
 | POST | `/api/projects/{id}/notifications/{nid}/test` | 建立者或 `project:manage` | 送出測試訊息 |
+| GET / PUT / DELETE | `/api/projects/{id}/release-target` | `task:create`(修改限建立者或 `project:manage`) | 專案發布到哪個 repo |
+| POST | `/api/projects/{id}/release-target/check` | 建立者或 `project:manage` | 檢查 token 能不能寫入 |
+| GET | `/api/history/{id}/release` | 看得到該建置的人 | 發布狀態與上次結果 |
+| POST | `/api/history/{id}/release` | 專案建立者或 `project:manage` | 發布這次建置:`{"tag"}` |
 | GET | `/api/monitoring/stats` | 登入 | CPU、記憶體、磁碟與編譯環境狀態 |
 | GET | `/api/monitoring/compile-cache` | 登入 | 編譯快取(ccache)是否啟用、大小與位置 |
 | GET | `/api/monitoring/build-stats` | `history:view_own / history:view_all` | 首頁的建置統計 |

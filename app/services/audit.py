@@ -71,6 +71,11 @@ class AuditAction(str, Enum):
     # Packwright turned a schedule off because its creator may no longer build.
     SCHEDULE_DISABLED = "schedule_disabled"
 
+    # Publishing to a release
+    RELEASE_TARGET_SET = "release_target_set"
+    RELEASE_TARGET_DELETE = "release_target_delete"
+    RELEASE_PUBLISH = "release_publish"
+
 
 class AuditStatus(str, Enum):
     """Audit log status values."""
@@ -92,6 +97,7 @@ class ResourceType(str, Enum):
     API_TOKEN = "api_token"
     HOOK = "hook"
     SCHEDULE = "schedule"
+    RELEASE_TARGET = "release_target"
 
 
 async def log_action(

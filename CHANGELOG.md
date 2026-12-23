@@ -16,6 +16,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
   together (`FRONTEND_CACHE_MAX_GB`); `0` means no cap. A background sweep cleans a cache over its cap with the
   tools' own commands, and empties it if that is not enough. It runs only while no build does, and builds submitted
   meanwhile wait for it. ccache keeps its own cap (`CCACHE_MAXSIZE`, 5 GiB by default).
+- Builds can be published to a GitHub or Gitea (Forgejo) release (#10). The new *Releases* tab in a project's settings
+  takes one repository and a token for it, stored encrypted and used for that project only. A passed build of a Git tag
+  is published to that tag's release; any other passed build can be published from its page by the project's creator or
+  a project manager. The release gets the download, its SHA-256 and the SBOM. Releases Packwright creates are drafts
+  unless the project says otherwise, and are never public before every file is uploaded. A file a release already has
+  is not replaced. Publishing never changes a build's status. Migration `b9d2f6a4c8e1` adds `release_targets`.
 
 ### Changed
 - Builds use download caches of their own, `data/uv-cache` and `data/frontend-cache`, instead of the account's

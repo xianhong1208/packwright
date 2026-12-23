@@ -679,6 +679,43 @@ export interface SystemStats {
   }>
 }
 
+export type ForgeKind = 'github' | 'gitea'
+
+/** Where a project publishes its builds. The token itself never comes back. */
+export interface ReleaseTarget {
+  kind: ForgeKind
+  url: string
+  token_hint: string | null
+  /** Publish a passed build of a Git tag by itself. */
+  on_tag: boolean
+  /** Leave releases Packwright creates as drafts. */
+  draft: boolean
+  created_by: string
+  updated_at: string
+}
+
+/** The last attempt to publish a build. */
+export interface ReleaseOutcome {
+  ok: boolean
+  tag: string
+  by: string
+  at: string
+  repository: string | null
+  url: string | null
+  draft: boolean | null
+  files: string[]
+  error: string | null
+}
+
+export interface BuildRelease {
+  /** Null: the build's project publishes nowhere. */
+  repository: string | null
+  can_publish: boolean
+  publishing: boolean
+  suggested_tag: string
+  last: ReleaseOutcome | null
+}
+
 export type NotificationKind = 'webhook' | 'discord' | 'slack'
 
 /** Where a project's build results are sent. The URL itself never comes back. */

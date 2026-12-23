@@ -78,6 +78,8 @@ what comes next.
   settings that produced it, so a rebuild does the same thing.
 - **Notifications.** A project can send how its builds end to Discord, Slack or any URL that takes JSON:
   failed builds with the diagnosis, passed ones with how long they took.
+- **Releases.** A build of a Git tag goes to that tag's GitHub or Gitea release, with its SHA-256 and SBOM;
+  any other build at a click. New releases start as drafts, and published files are never replaced.
 - **Faster rebuilds.** With [ccache](https://ccache.dev/) installed, Nuitka reuses the C files that did
   not change, and builds running together share the machine's cores.
 - **Accounts, roles, permissions.** JWT sessions with refresh-token rotation, roles and permissions,

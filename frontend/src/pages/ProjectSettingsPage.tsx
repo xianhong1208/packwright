@@ -17,6 +17,7 @@ import DockerStep from './createTask/sections/DockerStep'
 import CommandPreview from './projects/CommandPreview'
 import KeepArtifacts from './projects/KeepArtifacts'
 import Notifications from './projects/Notifications'
+import Releases from './projects/Releases'
 import Webhooks from './projects/Webhooks'
 import Schedules from './projects/Schedules'
 import { FileFieldsContext } from './createTask/fileFieldsContext'
@@ -93,6 +94,7 @@ function Settings({ project }: { project: ProjectDetail }) {
     { key: 'docker', label: 'Docker', children: <DockerStep /> },
     { key: 'commands', label: 'Commands', children: <CommandPreview /> },
     { key: 'notifications', label: 'Notifications', children: <Notifications projectId={project.id} canEdit={project.can_edit} /> },
+    { key: 'releases', label: 'Releases', children: <Releases projectId={project.id} canEdit={project.can_edit} /> },
     {
       key: 'webhooks',
       label: 'Webhooks',
@@ -146,8 +148,8 @@ function Settings({ project }: { project: ProjectDetail }) {
         <Form form={form} layout="vertical" initialValues={initialValues(preset)}>
           {/* Every tab stays mounted so a field on a hidden tab is still validated and saved. */}
           <Tabs activeKey={tab} onChange={setTab} items={items.map((i) => ({ ...i, forceRender: true }))} />
-          {/* Notifications, webhooks and schedules save as they change; the defaults bar is for the other tabs. */}
-          <div className="settings-bar" hidden={tab === 'notifications' || tab === 'webhooks' || tab === 'schedules'}>
+          {/* Notifications, releases, webhooks and schedules save as they change; the defaults bar is for the other tabs. */}
+          <div className="settings-bar" hidden={['notifications', 'releases', 'webhooks', 'schedules'].includes(tab)}>
             <span className="text-sm" style={{ color: 'var(--ink-faint)' }}>
               {project.can_edit ? 'Saved settings apply to the next build.' : `Only ${project.created_by} or a project manager can change these.`}
             </span>

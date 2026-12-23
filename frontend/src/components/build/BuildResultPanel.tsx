@@ -5,12 +5,15 @@ import { VERIFY_META } from '../../utils/statusMeta'
 import { hasBuildResult } from './stages'
 import { formatImageSize } from '../../utils/bytes'
 import BuildRecordFiles from './BuildRecordFiles'
+import BuildRelease from './BuildRelease'
 
 /**
  * Verification, artifact and preflight checks of one build. Shared by the live
  * task page and the history page, which used to carry a copy each and drifted.
  */
-export default function BuildResultPanel({ result, taskId }: { result: BuildResult | null | undefined; taskId?: string }) {
+export default function BuildResultPanel({ result, taskId, live = false }: {
+  result: BuildResult | null | undefined; taskId?: string; live?: boolean
+}) {
   if (!hasBuildResult(result)) return null
   const verify = result.verify ? VERIFY_META[result.verify.status] : null
 
@@ -153,6 +156,7 @@ export default function BuildResultPanel({ result, taskId }: { result: BuildResu
       )}
 
       {result.records && taskId && <BuildRecordFiles records={result.records} taskId={taskId} />}
+      {taskId && <BuildRelease taskId={taskId} live={live} />}
 
       {result.compile_cache && (
         <p className="text-sm mb-4" style={{ color: 'var(--ink-muted)' }}>
