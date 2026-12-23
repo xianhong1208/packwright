@@ -870,3 +870,22 @@ def test_tc_nui_118_auto_jobs_share_the_cores(cores, running, expected):
     """TC-NUI-118: a build that did not set CPU jobs gets its share of the cores
     among the builds running, not one job per core each."""
     assert nuitka_worker.auto_jobs(cores, running) == expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("asked", [True, False])
+def test_tc_nui_117_the_report_is_always_written(tmp_path, asked):
+    """TC-NUI-117: the SBOM needs Nuitka's report on every build. It goes into the output
+    only when asked for, and is written once either way."""
+    from app.schemas.task import BuildConfig
+    from app.services.nuitka_worker import build_nuitka_command
+
+    plan = build_nuitka_command(
+        BuildConfig(project_path=str(tmp_path), pack_mode="full", generate_report=asked),
+        nuitka_python="python", project_path=tmp_path, output_dir=tmp_path / "dist", entry_point=tmp_path / "main.py",
+        output_name="app", jobs=1, debug=False, lazy_packages=[], stdlib=None, installed_packages=[],
+        sbom_report=tmp_path / "records" / "r.xml",
+    )
+    expected = tmp_path / "dist" / "nuitka-report.xml" if asked else tmp_path / "records" / "r.xml"
+    assert [a for a in plan.cmd if a.startswith("--report=")] == [f"--report={expected}"]
+    assert plan.report_file == (expected if asked else None)

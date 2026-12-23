@@ -60,9 +60,9 @@ def test_tc_dver_003_the_dockerfile_carries_the_version(project_type, tmp_path):
 )
 def test_tc_dver_004_download_names_carry_the_version(base, version, expected):
     """TC-DVER-004: the archive is named after the output and its version."""
-    from app.api.routes.tasks import _download_name
+    from app.services.paths import download_name
 
-    assert _download_name(base, version) == expected
+    assert download_name(base, version) == expected
 
 
 @pytest.mark.unit

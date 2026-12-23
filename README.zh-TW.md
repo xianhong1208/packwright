@@ -16,8 +16,9 @@ pnpm 或 bun 建置前端、把兩者打包在一起，還能把結果匯出成 
 
 ## 最新消息
 
-**1.3.1**（2026-11-09）修正全面檢查後找到的問題：變更角色不會再讓所有人都被鎖在外面，本機建置下載到的只會是那一次的產出，進入點
-必須在專案裡，git 不會用到伺服器自己的 git 登入，一般瀏覽也不會再撞到速率限制。1.3.0 讓建置看不到服務本身的密鑰。詳見
+**1.5.0**（2026-12-23）讓每次建置都附上 `SHA256SUMS`、manifest 與 CycloneDX SBOM，Packwright image 可以做 Docker 建置，編譯出來的
+程式也不會再混入 Packwright 自己的套件。1.4.0 加入 webhook、排程建置、API token 與 `packwright.toml`。預設資料庫改了名稱，升級前請先看
+升級說明。詳見
 [CHANGELOG.md](CHANGELOG.md)，接下來的計畫見 [ROADMAP.zh-TW.md](ROADMAP.zh-TW.md)。
 
 ## 主要功能
@@ -28,6 +29,8 @@ pnpm 或 bun 建置前端、把兩者打包在一起，還能把結果匯出成 
   群組。按一下就開始建置；所有設定仍可在 *All settings* 調整。
 - **專案與版本。** 每次建置都歸到一個專案（同名稱、同來源）。專案頁列出所有版本，一個對話框就能建置新版本；版本從 Git tag、
   `pyproject.toml` 或 `package.json` 讀出，用在下載檔名、Docker image 的 tag，並寫進 `VERSION` 檔。專案由所有有建置權限的人共用。
+- **每次建置都附校驗碼、manifest 與 SBOM。** `SHA256SUMS`、從哪個 commit 建了什麼，以及 CycloneDX 格式的內容清單：Nuitka
+  編譯進去的套件、前端套件，還有 Docker image 的系統套件。產物過期後，仍可在建置頁下載。
 - **本機路徑或 Git URL 來源。** Git 模式先把分支或標籤解析成一個 commit，只 checkout 那個 commit（記在建置上、顯示在建置旁），
   再用 `uv sync` 建立 `.venv`、打包，完成後清理工作區。URL 驗證做了 SSRF 防護、
   subprocess 一律用參數列表，每次 clone 都有逾時上限。

@@ -2,7 +2,7 @@
 
 app.config caches Settings and app.database builds its engine at import time,
 so these must be in os.environ first. Unit tests touch no database, but without
-this they would still point at ./data/build_center.db, and app.services.auth
+this they would still point at ./data/packwright.db, and app.services.auth
 would append a freshly generated JWT_SECRET_KEY to the repository's .env when
 none is set. Everything here lives in a throwaway directory.
 """
@@ -20,6 +20,8 @@ os.environ.update({
     "SETTINGS_ENCRYPTION_KEY": Fernet.generate_key().decode(),
     "GIT_WORKSPACE_DIR": os.path.join(_TMP, "workspace"),
     "DOCKER_IMAGES_DIR": os.path.join(_TMP, "docker_images"),
+    "NUITKA_CACHE_DIR": os.path.join(_TMP, "nuitka_cache"),
+    "BUILD_RECORDS_DIR": os.path.join(_TMP, "build_records"),
     "BOOTSTRAP_ADMIN_USERNAME": "admin",
     "BOOTSTRAP_ADMIN_PASSWORD": "integration-admin-pass",
     "WORKSPACE_CLEANUP_ENABLED": "false",

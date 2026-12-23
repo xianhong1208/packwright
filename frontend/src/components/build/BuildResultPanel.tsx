@@ -4,12 +4,13 @@ import type { BuildResult } from '../../api/types'
 import { VERIFY_META } from '../../utils/statusMeta'
 import { hasBuildResult } from './stages'
 import { formatImageSize } from '../../utils/bytes'
+import BuildRecordFiles from './BuildRecordFiles'
 
 /**
  * Verification, artifact and preflight checks of one build. Shared by the live
  * task page and the history page, which used to carry a copy each and drifted.
  */
-export default function BuildResultPanel({ result }: { result: BuildResult | null | undefined }) {
+export default function BuildResultPanel({ result, taskId }: { result: BuildResult | null | undefined; taskId?: string }) {
   if (!hasBuildResult(result)) return null
   const verify = result.verify ? VERIFY_META[result.verify.status] : null
 
@@ -151,6 +152,8 @@ export default function BuildResultPanel({ result }: { result: BuildResult | nul
         </div>
       )}
 
+      {result.records && taskId && <BuildRecordFiles records={result.records} taskId={taskId} />}
+
       {result.compile_cache && (
         <p className="text-sm mb-4" style={{ color: 'var(--ink-muted)' }}>
           Compile cache: reused {result.compile_cache.hits} of {result.compile_cache.hits + result.compile_cache.compiled} C files.
@@ -174,7 +177,7 @@ export default function BuildResultPanel({ result }: { result: BuildResult | nul
                 <span className="w-28 flex-shrink-0" style={{ color: 'var(--ink)' }}>
                   {c.label}
                 </span>
-                <span className="text-xs flex-1" style={{ color: 'var(--ink-faint)', lineHeight: 1.6 }}>
+                <span className="text-xs flex-1 min-w-0 break-words" style={{ color: 'var(--ink-faint)', lineHeight: 1.6 }}>
                   {c.detail}
                 </span>
               </div>

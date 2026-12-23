@@ -380,6 +380,10 @@ export const taskApi = {
   previewCommands: async (config: BuildConfig): Promise<{ steps: { stage: string; command: string }[]; notes: string[] }> =>
     (await api.post('/tasks/preview-commands', config)).data,
 
+  /** SHA256SUMS, manifest.json or sbom.cdx.json: small files, so a blob is fine. */
+  getBuildRecord: async (taskId: string, name: string): Promise<Blob> =>
+    (await api.get<Blob>(`/history/${taskId}/records/${encodeURIComponent(name)}`, { responseType: 'blob' })).data,
+
   getOutputDownloadUrl: async (taskId: string): Promise<string> => {
     const response = await api.post<{ ticket: string; expires_in: number }>(
       `/history/${taskId}/download-ticket`,

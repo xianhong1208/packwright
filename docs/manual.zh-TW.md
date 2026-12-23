@@ -72,8 +72,8 @@ cp .env.example .env                      # 選用;全部用預設值可以不�
 
 **各 Python 版本的 Nuitka 環境(建議)。** 編出來的執行檔與執行 Nuitka 的直譯器 ABI 綁定:專案的
 依賴是 3.12 編的,就要用 3.12 的 Nuitka 來編。`scripts/setup_nuitka_venvs.sh` 會建立
-`.venv-py312` / `.venv-py313` / `.venv-py314`,建置時依專案自動挑選;找不到對應版本時會退回服務
-自己的直譯器,並在首頁(**On the bench**)顯示環境降級的警告。
+`.venv-py312` / `.venv-py313` / `.venv-py314`,建置時依專案自動挑選;找不到對應版本時會改用服務
+自己的 Python 版本(在只有 Nuitka 的獨立環境裡執行,不會混入 Packwright 的套件),並在首頁(**On the bench**)顯示環境降級的警告。
 
 ```bash
 ./scripts/setup_nuitka_venvs.sh
@@ -581,6 +581,9 @@ Queued → Config → Preflight → Compile → Bundle → Verify
   **工作區被清掉後就無法下載**:成功建置預設保留 `WORKSPACE_SUCCESS_TTL_DAYS`(7 天)。
   這個版本以前的本機建置沒有另存,仍從專案的輸出目錄打包。
 - 腳本可以直接呼叫 `GET /api/history/{id}/download`(帶 `Authorization` header)。
+- 每次成功的建置都附有 `SHA256SUMS`、`manifest.json` 與 SBOM(`sbom.cdx.json`)。非 Docker 的壓縮檔裡就有,放在輸出目錄旁邊;
+  也可以在建置頁的 **Checksums and SBOM** 單獨下載,產物過期後仍然保留。
+  內容見[運作方式](how-it-works.zh-TW.md#校驗碼manifest-與-sbom)。
 
 ---
 
@@ -669,7 +672,7 @@ docker run --rm --env-file .env my-service:latest
 
   | 範圍 | 可以用的端點 |
   |---|---|
-  | `builds:read` | `GET /api/tasks`、`/api/tasks/{id}`、`/api/tasks/{id}/logs`、`/api/history`、`/api/history/{id}`、`/api/history/versions`、`/api/history/export`、`/api/history/{id}/download`,WebSocket `/ws/tasks`、`/ws/tasks/{id}` |
+  | `builds:read` | `GET /api/tasks`、`/api/tasks/{id}`、`/api/tasks/{id}/logs`、`/api/history`、`/api/history/{id}`、`/api/history/versions`、`/api/history/export`、`/api/history/{id}/download`、`/api/history/{id}/records/{name}`,WebSocket `/ws/tasks`、`/ws/tasks/{id}` |
   | `builds:write` | `POST /api/tasks`、`DELETE /api/tasks/{id}`(取消)、`POST /api/projects/{id}/builds` |
   | `projects:read` | `GET /api/projects`、`/api/projects/{id}` |
 
@@ -783,9 +786,10 @@ new WebSocket(url, ['bearer', accessToken])
 
 ```
 data/
-├── build_center.db     # SQLite 資料庫(使用者、角色、建置紀錄、Git 憑證)
+├── packwright.db       # SQLite 資料庫(使用者、角色、建置紀錄、Git 憑證)
 ├── workspace/          # Git 模式每個建置一個目錄
-└── docker_images/      # 匯出的 image,<task-id>.tar.gz
+├── docker_images/      # 匯出的 image,<task-id>.tar.gz
+└── build_records/      # 每個建置的 SHA256SUMS、manifest 與 SBOM
 ```
 
 可以用 `DATABASE_URL`、`GIT_WORKSPACE_DIR`、`DOCKER_IMAGES_DIR` 搬到其他磁碟(見[運作方式](how-it-works.zh-TW.md#儲存與資料)的
@@ -823,12 +827,13 @@ BACKUP_DIR=/mnt/nas/packwright RETENTION_DAYS=60 bash scripts/backup_db.sh
 
 - **SQLite**:用 SQLite 的線上備份,服務執行中也能取得一致的快照,輸出 `<name>-<時間>.sqlite.gz`。
 - **PostgreSQL**:用 `pg_dump`(需安裝),輸出 `<資料庫>-<時間>.sql.gz`;密碼經環境變數傳遞,不會出現在命令列。
-- 只有備份成功後才會刪除超過 `RETENTION_DAYS` 的舊備份,失敗時以非零狀態結束。
+- 只有備份成功後才會刪除超過 `RETENTION_DAYS` 的舊備份,失敗時以非零狀態結束。1.4 以前預設 SQLite 檔的備份叫
+  `build_center-<時間>.sqlite.gz`,它們是同一個資料庫的備份,也照同樣的保留天數到期刪除;其他檔案不會動。
 
 還原前先停止服務:
 
 ```bash
-gunzip -c build_center-<時間>.sqlite.gz > data/build_center.db        # SQLite
+gunzip -c packwright-<時間>.sqlite.gz > data/packwright.db            # SQLite
 gunzip -c packwright-<時間>.sql.gz | psql -h HOST -U USER -d DBNAME    # PostgreSQL
 ```
 
@@ -881,6 +886,7 @@ gunzip -c packwright-<時間>.sql.gz | psql -h HOST -U USER -d DBNAME    # Postg
 | POST | `/api/history/{id}/download-ticket` | `history:view_own / history:view_all` | 換取下載票證 |
 | GET | `/api/download/{ticket}` | 票證 | 下載產物(瀏覽器用) |
 | GET | `/api/history/{id}/download` | `history:view_own / history:view_all` | 下載產物(header 認證,腳本用) |
+| GET | `/api/history/{id}/records/{name}` | `history:view_own / history:view_all` | 下載 `SHA256SUMS`、`manifest.json` 或 `sbom.cdx.json` |
 | DELETE | `/api/history/{id}/workspace` | 同上 | 手動刪除 Git 建置的工作區 |
 
 ### 精靈輔助 `/api`
@@ -988,7 +994,7 @@ gunzip -c packwright-<時間>.sql.gz | psql -h HOST -U USER -d DBNAME    # Postg
 私有網段位址預設被擋,把主機加進 `GIT_ALLOWED_HOSTS`。
 
 **首頁出現環境降級警告**
-某個 Python 版本沒有專用的 Nuitka 環境,選到它時會用服務自己的直譯器編譯,產物可能在執行時壞掉。
+某個 Python 版本沒有專用的 Nuitka 環境,選到它時會用服務自己的 Python 版本編譯,產物可能在執行時壞掉。
 執行 `scripts/setup_nuitka_venvs.sh`。
 
 **驗證失敗,說缺某個模組**

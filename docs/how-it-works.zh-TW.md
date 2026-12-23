@@ -21,6 +21,7 @@
 - **來源。** 一個建置不是*本機路徑*(限制在 `LOCAL_SOURCE_ROOTS` 內)就是 *Git URL*。Git 模式會驗證 URL(拒絕 `file://`、`ssh://`、localhost、link-local、或帶帳密的 URL),把指定的 branch/tag 解析成一個 commit,只 checkout 那個 commit(記在建置上),Python 專案還會先建 `.venv` 再打包。git 只會送出 Packwright 裡存的憑證,絕不使用伺服器帳號自己的 git 設定或登入。
 - **Token 注入。** 私有 repo 會依主機查出對應 token、解密,只在那一次呼叫 `git` 時,以限定在該 repo 來源的 HTTP 認證 header 交給它(經由 `GIT_CONFIG_*` 環境變數,所以也不會出現在命令列)。不會出現在網址、保存的建置設定或日誌,API 也不會回傳。
 - **併發。** `MAX_CONCURRENT_BUILDS` 以 semaphore 限制同時進行的建置(各種類型都算),其餘排隊;同一個本機資料夾的建置一次一個,等待時不佔名額;行程刻意單一 worker,因為任務狀態、WebSocket 連線與 build semaphore 都在行程記憶體裡。
+- **試跑標記。** 試跑中的執行檔會收到 `PACKWRIGHT_SMOKE_TEST=1`,程式可以據此略過只該在正式執行時做的事(專案的 `.env` 無法把它關掉)。
 - **清理。** 背景迴圈依狀態與時間刪除各任務工作區與匯出的 image,並可將成功建置的工作區縮到只剩產出。
 
 ## 大多數安裝會用到的設定
@@ -53,9 +54,10 @@ Packwright 所有狀態都寫在單一的 `data/` 目錄下。預設這些路徑
 
 ```
 data/
-├── build_center.db     # SQLite 資料庫(使用者、角色、歷史、Git 憑證)
+├── packwright.db       # SQLite 資料庫(使用者、角色、歷史、Git 憑證)
 ├── workspace/          # 每個建置一個目錄:clone、.venv、以及編譯產物
-└── docker_images/      # 匯出的 Docker image,檔名為 <task-id>.tar.gz
+├── docker_images/      # 匯出的 Docker image,檔名為 <task-id>.tar.gz
+└── build_records/      # 每個建置一個目錄:SHA256SUMS、manifest.json、sbom.cdx.json
 ```
 
 **建置完成後產物在哪:**
@@ -68,7 +70,7 @@ data/
 GIT_WORKSPACE_DIR=/srv/packwright/workspace     # clone、建置、可下載的產物
 DOCKER_IMAGES_DIR=/srv/packwright/docker_images # 匯出的 image tarball
 # 資料庫也可一起搬(SQLite 檔,或改指向 PostgreSQL):
-DATABASE_URL=sqlite+aiosqlite:////srv/packwright/build_center.db
+DATABASE_URL=sqlite+aiosqlite:////srv/packwright/packwright.db
 ```
 
 把 `GIT_WORKSPACE_DIR` 和 `BOOTSTRAP_UV_CACHE_DIR` 放在同一個檔案系統,`uv` 安裝相依時才能用 hardlink 而非複製。
@@ -82,6 +84,29 @@ DATABASE_URL=sqlite+aiosqlite:////srv/packwright/build_center.db
 | `DOCKER_IMAGES_TTL_DAYS` | `30` | 匯出的 image tarball。 |
 
 建置成功時工作區也會自動精簡:非 Docker 建置只留下產物(丟掉 clone、`.venv`、`.git`),Docker 建置則直接刪除整個工作區,因為 image tarball 已保存結果。
+
+## 校驗碼、manifest 與 SBOM
+
+每次成功的建置都會附上三個檔案。它們在下載的壓縮檔裡,放在輸出目錄旁邊;建置頁也能單獨下載,而且產物過期後仍然保留。
+Docker 建置下載到的就是 image 本身,所以這三個檔案只在建置頁提供。腳本可以用
+`GET /api/history/{id}/records/{name}` 取得。
+
+- **`SHA256SUMS`** 列出壓縮檔裡的每個檔案,或匯出的 image。在解壓縮的位置執行 `sha256sum -c SHA256SUMS` 即可驗證。
+- **`manifest.json`** 說明建了什麼、從哪裡來:專案、版本、Git URL、ref 與 commit、觸發來源、打包模式與工具版本。
+  不含任何環境變數的值,也不含建置伺服器上的路徑。
+- **`sbom.cdx.json`** 是 CycloneDX 1.6 格式的 SBOM。掃描工具在編譯後的執行檔裡幾乎找不到套件,所以清單取自建置過程:
+
+| 部分 | 清單來源 |
+|---|---|
+| 編譯進執行檔的套件 | Nuitka 的編譯報告 |
+| `libs/` 或 `.dist` 目錄(External 模式) | 一起複製過去的套件資訊 |
+| 前端 | `node_modules` 裡的正式相依套件,其中有些可能已被打包工具移除 |
+| Docker image | 用 Syft 掃描 image,列出系統套件 |
+
+只有專案自己的相依套件會編譯進去。執行 Nuitka 的環境只有 Nuitka 和 zstandard:優先使用目標 Python 版本的
+`.venv-pyXYZ`,沒有的話,Packwright 會在 Nuitka 的快取目錄建立一個同樣的環境。zstandard 本身也不會編進程式,除非專案有安裝它。
+
+清單沒有涵蓋的部分,會寫在 SBOM、建置頁與建置日誌裡。如果這些檔案寫不出來,建置仍算成功,建置頁會說明原因。
 
 ## Docker image
 
@@ -126,7 +151,3 @@ DATABASE_URL=sqlite+aiosqlite:////srv/packwright/build_center.db
 - 以 `SETTINGS_ENCRYPTION_KEY` 加密儲存,API 不回傳——介面只顯示末四碼。
 - 建置 clone URL 時,自動選用主機完全相符的 token。
 - `.env` 的 `GITLAB_TOKEN` 仍作為沒有相符憑證時的後備,但只會送給 `GITLAB_TOKEN_HOST` 指定的那一台主機(預設 `gitlab.com`;自架 GitLab 請設成該主機名稱)。
-
-## 沿用 Build Center 的名稱
-
-Packwright 在 v1.0.0 以前名為 *Build Center*。存在於既有資料中的名稱保留舊拼法,不需要任何遷移:SQLite 檔 `data/build_center.db`、預設的 PostgreSQL 資料庫 `build_center`,以及煙霧測試時執行檔仍會收到的 `BUILD_CENTER_SMOKE_TEST`(與新的 `PACKWRIGHT_SMOKE_TEST` 並存)。systemd unit 改為 `deploy/packwright.service`。

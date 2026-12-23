@@ -21,6 +21,7 @@ Console (React + antd)  ──HTTP / WebSocket──▶  FastAPI
 - **Sources.** A build is either a *local path* (confined to `LOCAL_SOURCE_ROOTS`) or a *Git URL*. Git mode validates the URL (no `file://`, `ssh://`, localhost, link-local or credential-bearing URLs), resolves the branch or tag to one commit and checks out exactly that commit (recorded on the build), and — for Python projects — bootstraps a `.venv` before building. git sends only the credentials stored in Packwright, never the server account's own git configuration or login.
 - **Token injection.** For a private repo the token for that host is looked up, decrypted, and handed to `git` only for that call, as an HTTP auth header scoped to the repository's origin (through `GIT_CONFIG_*` environment variables, so it is not on the command line either). It never appears in the URL, the stored build config or the log, and the API never returns it.
 - **Concurrency.** `MAX_CONCURRENT_BUILDS` bounds simultaneous builds (of every kind) behind a semaphore, and the rest queue; builds of one local folder run one at a time and wait for it without holding a slot; the process is intentionally single-worker because task state, WebSocket connections and the build semaphore live in process memory.
+- **Smoke test marker.** A binary being smoke-tested runs with `PACKWRIGHT_SMOKE_TEST=1`, so a program can skip work it should only do for real (a project's `.env` cannot turn it off).
 - **Cleanup.** A background loop deletes per-task workspaces and exported images by status and age, and (optionally) shrinks a successful build's workspace to just its output.
 
 ## The settings most installs touch
@@ -53,9 +54,10 @@ Packwright writes everything under a single `data/` directory. By default these 
 
 ```
 data/
-├── build_center.db     # SQLite database (users, roles, history, Git credentials)
+├── packwright.db       # SQLite database (users, roles, history, Git credentials)
 ├── workspace/          # one dir per build: clone, .venv, and the compiled output
-└── docker_images/      # exported Docker images, as <task-id>.tar.gz
+├── docker_images/      # exported Docker images, as <task-id>.tar.gz
+└── build_records/      # one dir per build: SHA256SUMS, manifest.json, sbom.cdx.json
 ```
 
 **Where a finished build ends up:**
@@ -68,7 +70,7 @@ data/
 GIT_WORKSPACE_DIR=/srv/packwright/workspace     # clones, builds, downloadable outputs
 DOCKER_IMAGES_DIR=/srv/packwright/docker_images # exported image tarballs
 # Move the database too (SQLite file, or point at PostgreSQL):
-DATABASE_URL=sqlite+aiosqlite:////srv/packwright/build_center.db
+DATABASE_URL=sqlite+aiosqlite:////srv/packwright/packwright.db
 ```
 
 Put `GIT_WORKSPACE_DIR` on the same filesystem as `BOOTSTRAP_UV_CACHE_DIR` so `uv` can hardlink instead of copying during dependency install.
@@ -82,6 +84,33 @@ Put `GIT_WORKSPACE_DIR` on the same filesystem as `BOOTSTRAP_UV_CACHE_DIR` so `u
 | `DOCKER_IMAGES_TTL_DAYS` | `30` | Exported image tarballs. |
 
 On a successful build the workspace is also trimmed automatically: a non-Docker build's workspace is shrunk to just its output (dropping the clone, `.venv` and `.git`), and a Docker build's workspace is deleted outright since the image tarball already holds the result.
+
+## Checksums, manifest and SBOM
+
+Every successful build gets three files. They are in the download, beside the output directory, and on the build's
+page, where they stay after the output has expired. A Docker build's download is the image itself, so there they are
+only on the build's page. Scripts read them from `GET /api/history/{id}/records/{name}`.
+
+- **`SHA256SUMS`** lists every file in the archive, or the exported image. Run `sha256sum -c SHA256SUMS` where you
+  unpacked it.
+- **`manifest.json`** says what was built and from what: project, version, Git URL, ref and commit, what started the
+  build, the pack mode and the tool versions. It holds no environment values and no paths of the build server.
+- **`sbom.cdx.json`** is a CycloneDX 1.6 SBOM. Scanners find almost nothing in a compiled binary, so the list comes
+  from the build:
+
+| Part | Where the list comes from |
+|---|---|
+| Compiled into the binary | Nuitka's compilation report |
+| `libs/` or the `.dist` folder (External mode) | The package metadata copied there |
+| Frontend | The production dependencies in `node_modules`. The bundler may have dropped some of them. |
+| Docker image | Syft's scan of the image, for the system packages |
+
+Only the project's own dependencies are compiled in. Nuitka runs in an environment that holds nothing but Nuitka and
+zstandard: the `.venv-pyXYZ` for the target Python or, without one, an equivalent that Packwright creates in Nuitka's
+cache directory. zstandard itself is left out unless the project installs it.
+
+What a list does not cover is written in the SBOM, on the build's page and in the build log. If the files cannot be
+written, the build still succeeds and its page says why they are missing.
 
 ## Docker images
 
@@ -136,7 +165,3 @@ Access tokens for private repositories are managed in the console (**Git credent
 - Tokens are encrypted at rest with `SETTINGS_ENCRYPTION_KEY` and never returned by the API — the UI shows only the last four characters.
 - When a build clones a URL, the token whose host matches exactly is selected automatically.
 - `GITLAB_TOKEN` in `.env` remains a fallback when no stored credential matches, sent only to the exact host in `GITLAB_TOKEN_HOST` (default `gitlab.com`; set it to your server's name for a self-hosted GitLab).
-
-## Names kept from Build Center
-
-Packwright was called *Build Center* up to v1.0.0. Names that live in existing data keep the old spelling, so nothing needs migrating: the SQLite file `data/build_center.db`, the default PostgreSQL database `build_center`, and the `BUILD_CENTER_SMOKE_TEST` variable that smoke-tested binaries still receive (alongside the new `PACKWRIGHT_SMOKE_TEST`). The systemd unit is now `deploy/packwright.service`.

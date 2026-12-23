@@ -39,8 +39,7 @@ class TestFrontendArtifact:
 
         await build_dispatcher._build_frontend_only("t1", _frontend_config(tmp_path), mocker.MagicMock())
 
-        tm.merge_result.assert_awaited_once()
-        artifact = tm.merge_result.await_args.args[1]["artifact"]
+        artifact = next(c.args[1]["artifact"] for c in tm.merge_result.await_args_list if "artifact" in c.args[1])
         assert artifact["file_count"] == 2
         assert artifact["size_bytes"] == len("<html></html>") + 100
         assert artifact["sha256"] is None  # a directory has no single digest

@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 
 from app.config import get_settings
-from app.services.paths import docker_export_path, git_workspace
+from app.services.paths import build_records_dir, docker_export_path, git_workspace
+
+from .test_projects import _viewer
 
 
 def _db_file() -> str:
@@ -155,3 +157,51 @@ def test_tc_int_068_builds_from_before_still_download(client, admin_tokens, tmp_
 
     assert r.status_code == 200
     assert _names(r) == ["dist", "dist/main"]
+
+
+def _with_records(task_id: str) -> None:
+    folder = build_records_dir(task_id)
+    folder.mkdir(parents=True)
+    for name in ("SHA256SUMS", "manifest.json", "sbom.cdx.json"):
+        (folder / name).write_text(f"{name} of {task_id}")
+
+
+@pytest.mark.integration
+def test_tc_int_126_the_archive_carries_the_records(client, admin_tokens):
+    """TC-INT-126: beside the output directory, not in it: a frontend's output is published as it is."""
+    task_id = _completed_task({"source_type": "git", "project_path": "", "output_dir": "dist"})
+    out = git_workspace(task_id) / "dist"
+    out.mkdir(parents=True)
+    (out / "index.html").write_bytes(b"built")
+    _with_records(task_id)
+
+    assert _names(_download(client, admin_tokens, task_id)) == [
+        "SHA256SUMS", "dist", "dist/index.html", "manifest.json", "sbom.cdx.json"]
+
+
+@pytest.mark.integration
+def test_tc_int_127_records_outlive_the_output(client, admin_tokens):
+    """TC-INT-127: with the output swept, each record is still served; other names and
+    builds without records are 404 or refused, and it needs a sign-in."""
+    task_id = _completed_task({"source_type": "git", "project_path": "", "output_dir": "dist"})
+    _with_records(task_id)
+    headers = {"Authorization": f"Bearer {admin_tokens['access_token']}"}
+    url = f"/api/history/{task_id}/records"
+
+    assert _download(client, admin_tokens, task_id).status_code == 404
+    r = client.get(f"{url}/sbom.cdx.json", headers=headers)
+    assert r.status_code == 200 and r.text == f"sbom.cdx.json of {task_id}"
+    assert client.get(f"{url}/nuitka-report.xml", headers=headers).status_code == 422
+    assert client.get(f"{url}/SHA256SUMS").status_code == 401
+    older = _completed_task({"source_type": "git", "project_path": "", "output_dir": "dist"})
+    assert client.get(f"/api/history/{older}/records/SHA256SUMS", headers=headers).status_code == 404
+
+
+@pytest.mark.integration
+def test_tc_int_128_records_follow_the_builds_permissions(client, admin_tokens):
+    """TC-INT-128: a user who may only see their own builds cannot read another's records."""
+    task_id = _completed_task({"source_type": "git", "project_path": "", "output_dir": "dist"})
+    _with_records(task_id)
+    other = _viewer(client, admin_tokens["access_token"], "records-viewer")
+    r = client.get(f"/api/history/{task_id}/records/SHA256SUMS", headers={"Authorization": f"Bearer {other}"})
+    assert r.status_code == 403
