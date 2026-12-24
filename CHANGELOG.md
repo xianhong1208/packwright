@@ -22,6 +22,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
   a project manager. The release gets the download, its SHA-256 and the SBOM. Releases Packwright creates are drafts
   unless the project says otherwise, and are never public before every file is uploaded. A file a release already has
   is not replaced. Publishing never changes a build's status. Migration `b9d2f6a4c8e1` adds `release_targets`.
+- Docker images can be pushed to a registry: Docker Hub, GHCR, Gitea or any other that speaks the OCI distribution API
+  (#11). The new *Registry* tab in a project's settings takes one image address, a user name and a token, stored
+  encrypted and used for that project only. The image of a passed tag build is pushed under its version; any other
+  passed image can be pushed from its build's page by the project's creator or a project manager. A tag the registry
+  has with another image is not replaced. A project can also move `latest` along with its newest release. What is pushed
+  is the image file the build kept, so no Docker login is stored and the host's images do not matter. Pushing never
+  changes a build's status. Migration `c4e8a1d7f3b6` adds `image_targets`.
 
 ### Changed
 - Builds use download caches of their own, `data/uv-cache` and `data/frontend-cache`, instead of the account's

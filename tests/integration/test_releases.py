@@ -21,7 +21,7 @@ import pytest
 
 from app.config import get_settings
 from app.models.release_target import ReleaseTarget
-from app.services import artifact_retention, releases
+from app.services import artifact_retention, publishing, releases
 from app.services.build_records import build_records_dir
 from app.services.crypto import decrypt_secret
 from app.services.forge import Forge, Published, ReleaseError
@@ -45,7 +45,7 @@ def token(admin_tokens) -> str:
 @pytest.fixture(autouse=True)
 def leave_no_rows(client):
     """The dashboard lists 25 projects: the ones made here would crowd out those of other tests."""
-    tables = (("history", "task_id"), ("release_targets", "project_id"), ("projects", "id"))
+    tables = (("history", "task_id"), ("release_targets", "project_id"), ("image_targets", "project_id"), ("projects", "id"))
     with sqlite3.connect(_db_file()) as con:
         before = {t: {r[0] for r in con.execute(f"SELECT {k} FROM {t}")} for t, k in tables}
     yield
@@ -197,7 +197,7 @@ def test_tc_int_142_publishing_by_hand_attaches_the_download_its_sum_and_the_sbo
     assert set(sent.files) == {"shop-1.2.0.tar.gz", "shop-1.2.0.tar.gz.sha256", "shop-1.2.0.sbom.cdx.json"}
     assert last["ok"] and last["by"] == "admin" and last["draft"] and last["url"].endswith("/v1.2.0")
     assert sorted(last["files"]) == sorted(sent.files)
-    assert not (releases._scratch() / task_id).exists()
+    assert not (publishing.scratch() / task_id).exists()
 
 
 @pytest.mark.parametrize("relative", [False, True])
@@ -307,15 +307,15 @@ def test_tc_int_152_a_page_never_sees_neither_running_nor_done(client, token, pr
 
     _set(client, token, project.id)
     task_id = _finished(project)
-    read = route._build
+    read = route.build_for
 
     async def ends_after_the_read(*args):
         found = await read(*args)
-        releases.publishing.discard(task_id)
+        releases.publisher.running.discard(task_id)
         return found
 
-    mocker.patch.object(route, "_build", ends_after_the_read)
-    releases.publishing.add(task_id)
+    mocker.patch.object(route, "build_for", ends_after_the_read)
+    releases.publisher.running.add(task_id)
     assert _release(client, token, task_id)["publishing"] is True
     assert _release(client, token, task_id)["publishing"] is False
 

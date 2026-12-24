@@ -136,6 +136,25 @@ project only, and only its last characters are ever shown. Changing the address 
 
 See [How it works](how-it-works.md#releases) for what is published, and when.
 
+## Pushing images to a registry
+
+A project's settings have a **Registry** tab: one image address, a user name and a token that can push to it. There are no environment
+variables for it, and the token is stored as for releases. Another registry, or `http://` instead of TLS, needs the token entered again.
+
+| Registry | Image | User name | Token |
+|---|---|---|---|
+| Docker Hub | `owner/name` | Docker ID | Personal access token, *Read & Write* |
+| GitHub | `ghcr.io/owner/name` | GitHub user | Classic personal access token with `write:packages` |
+| Gitea, Forgejo | `gitea.example.com/owner/name` | Its user | Token with *package: Read and Write* |
+| Another | `registry.example.com:5000/team/name` | As for `docker login` | As for `docker login` |
+
+- Put `http://` in front of the address of a registry without TLS. Packwright talks to the registry itself, so Docker's
+  `insecure-registries` has no effect here.
+- A registry with a private CA: set `SSL_CERT_FILE` for the Packwright service to a bundle that includes it and the public CAs.
+- A token that expires after hours, such as Amazon ECR's, has to be entered again each time.
+
+See [How it works](how-it-works.md#image-registry) for what is pushed, and when.
+
 ## Secrets
 
 | Variable | Default | Description |

@@ -11,7 +11,6 @@ attempt added is taken off again, so the next attempt starts clean.
 
 from __future__ import annotations
 
-import io
 import logging
 import threading
 from collections.abc import Iterator
@@ -22,6 +21,8 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 import httpx
+
+from app.services.publishing import PublishError, Upload
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ _MAX_PAGES = 200
 READ_ONLY = "The token can read this repository but not write to it"
 
 
-class ReleaseError(Exception):
+class ReleaseError(PublishError):
     """The files could not be published; the message says why, for the person who set it up."""
 
 
@@ -90,19 +91,6 @@ def parse_repository(kind: str, url: str) -> Repository:
     host = parts.hostname.lower() if ":" not in parts.hostname else f"[{parts.hostname}]"
     base = "/".join([f"{parts.scheme}://{host}{f':{port}' if port else ''}", *segments[:-2]])
     return Repository(kind, base, "/".join(segments[-2:]))
-
-
-class _Upload(io.BufferedReader):
-    """A file that stops being read once ``stop`` is set, so a shutdown does not wait for it."""
-
-    def __init__(self, path: Path, stop: threading.Event) -> None:
-        super().__init__(io.FileIO(path))
-        self._stop = stop
-
-    def read(self, size: int | None = -1, /) -> bytes:
-        if self._stop.is_set():
-            raise ReleaseError("Packwright was stopped during the upload")
-        return super().read(-1 if size is None else size)
 
 
 class Forge:
@@ -240,7 +228,7 @@ class Forge:
 
     def _upload(self, release: dict, file: Path) -> None:
         doing = f"Uploading {file.name}"
-        with _Upload(file, self._stop) as content:
+        with Upload(file, self._stop) as content:
             if self.repository.kind == "github":
                 self._call("POST", release["upload_url"].split("{")[0], doing, params={"name": file.name}, content=content,
                            headers={"Content-Type": "application/octet-stream", "Content-Length": str(file.stat().st_size)})
@@ -260,5 +248,5 @@ class Forge:
                     where = f"{api}/assets/{file['id']}" if self.repository.kind == "github" \
                         else f"{api}/{release['id']}/assets/{file['id']}"
                     self._call("DELETE", where, f"Removing {file['name']}")
-        except (ReleaseError, httpx.HTTPError) as error:
+        except (PublishError, httpx.HTTPError) as error:
             logger.warning("Could not clean up the release after a failed attempt: %s", error)

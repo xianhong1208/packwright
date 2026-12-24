@@ -80,6 +80,8 @@ what comes next.
   failed builds with the diagnosis, passed ones with how long they took.
 - **Releases.** A build of a Git tag goes to that tag's GitHub or Gitea release, with its SHA-256 and SBOM;
   any other build at a click. New releases start as drafts, and published files are never replaced.
+- **Image registry.** Docker images go to Docker Hub, GHCR, Gitea or a private registry the same way, tagged with
+  their version and, if you want, `latest`.
 - **Faster rebuilds.** With [ccache](https://ccache.dev/) installed, Nuitka reuses the C files that did
   not change, and builds running together share the machine's cores.
 - **Accounts, roles, permissions.** JWT sessions with refresh-token rotation, roles and permissions,

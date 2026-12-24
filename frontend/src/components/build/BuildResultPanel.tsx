@@ -6,6 +6,7 @@ import { hasBuildResult } from './stages'
 import { formatImageSize } from '../../utils/bytes'
 import BuildRecordFiles from './BuildRecordFiles'
 import BuildRelease from './BuildRelease'
+import BuildImage from './BuildImage'
 
 /**
  * Verification, artifact and preflight checks of one build. Shared by the live
@@ -157,6 +158,7 @@ export default function BuildResultPanel({ result, taskId, live = false }: {
 
       {result.records && taskId && <BuildRecordFiles records={result.records} taskId={taskId} />}
       {taskId && <BuildRelease taskId={taskId} live={live} />}
+      {taskId && result.image && <BuildImage taskId={taskId} live={live} />}
 
       {result.compile_cache && (
         <p className="text-sm mb-4" style={{ color: 'var(--ink-muted)' }}>

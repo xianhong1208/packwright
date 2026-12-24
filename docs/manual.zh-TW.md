@@ -303,6 +303,24 @@ schedule)、Git 建置的 commit、花了多久;JSON 內容另有 `trigger` 與�
 
 發布哪些檔案、tag 不存在時怎麼處理,見[運作方式](how-it-works.zh-TW.md#發布到-release)。
 
+### 推送 image 到 registry
+
+專案設定的 **Registry** 分頁可以指定一個 registry,把建置好的 Docker image 推送過去:
+
+1. 填 image 位址,不含標籤:Docker Hub 填 `owner/name`,GitHub 填 `ghcr.io/owner/name`,其他填 `registry.example.com/team/name`。
+   沒有 TLS 的 registry 要在前面加 `http://`。
+2. 填使用者名稱,以及能推送的 token。Docker Hub 用 *Read & Write* 的 personal access token;GitHub 用有 `write:packages` 的
+   classic token;Gitea 的 package 權限選 *Read and Write*。
+3. 按 **Save**,會順便檢查能不能推送。之後可以按 **Check access** 再檢查一次。
+
+- **從 tag 建置**成功後會自動推送,標籤是版本號,可以在分頁上關閉。
+- **其他成功的建置**到建置頁的 **Registry** 區塊,確認標籤後按 **Push**。
+- 想讓 `latest` 跟著最新的正式版,就開啟 *Also tag it latest*。預覽版(例如 `1.3.0-rc1`)和較舊的版本不會動到它。
+- registry 上已經有的版本**不會被覆蓋**。
+- 誰能設定與手動推送:專案建立者或有 `project:manage` 權限的人。token 加密儲存,只給這個專案用;換成另一個 registry 時要重新輸入。
+
+判斷規則見[運作方式](how-it-works.zh-TW.md#推送-image-到-registry)。
+
 ### Webhook(push 或 tag 時自動建置)
 
 專案設定的 **Webhooks** 分頁(只限從 Git URL 建置的專案)。push 到 repo 時,Packwright 會建置**被推上來的那一個
@@ -1006,6 +1024,10 @@ gunzip -c packwright-<時間>.sql.gz | psql -h HOST -U USER -d DBNAME    # Postg
 | POST | `/api/projects/{id}/release-target/check` | 建立者或 `project:manage` | 檢查 token 能不能寫入 |
 | GET | `/api/history/{id}/release` | 看得到該建置的人 | 發布狀態與上次結果 |
 | POST | `/api/history/{id}/release` | 專案建立者或 `project:manage` | 發布這次建置:`{"tag"}` |
+| GET / PUT / DELETE | `/api/projects/{id}/image-target` | `task:create`(修改限建立者或 `project:manage`) | 專案把 image 推送到哪裡 |
+| POST | `/api/projects/{id}/image-target/check` | 建立者或 `project:manage` | 檢查 token 能不能推送 |
+| GET | `/api/history/{id}/image` | 看得到該建置的人 | 推送狀態與上次結果 |
+| POST | `/api/history/{id}/image` | 專案建立者或 `project:manage` | 推送這次建置的 image:`{"tag"}` |
 | GET | `/api/monitoring/stats` | 登入 | CPU、記憶體、磁碟與編譯環境狀態 |
 | GET | `/api/monitoring/compile-cache` | 登入 | 編譯快取(ccache)是否啟用、大小與位置 |
 | GET | `/api/monitoring/build-stats` | `history:view_own / history:view_all` | 首頁的建置統計 |

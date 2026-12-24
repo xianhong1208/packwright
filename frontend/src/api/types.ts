@@ -716,6 +716,44 @@ export interface BuildRelease {
   last: ReleaseOutcome | null
 }
 
+/** The registry a project pushes its Docker images to. The token itself never comes back. */
+export interface ImageTarget {
+  /** Without a tag; http:// in front only for a registry without TLS. */
+  image: string
+  username: string
+  token_hint: string | null
+  /** Push the image of a passed build of a Git tag by itself. */
+  on_tag: boolean
+  /** Move the tag latest along with the newest release. */
+  latest: boolean
+  created_by: string
+  updated_at: string
+}
+
+/** The last attempt to push a build's image. */
+export interface PushOutcome {
+  ok: boolean
+  tag: string
+  by: string
+  at: string
+  /** With its tag, as `docker pull` takes it. */
+  image: string | null
+  digest: string | null
+  latest: boolean
+  /** Why latest was left alone. */
+  latest_note: string | null
+  error: string | null
+}
+
+export interface BuildImage {
+  /** Null: the build made no image, or its project pushes nowhere. */
+  image: string | null
+  can_push: boolean
+  pushing: boolean
+  suggested_tag: string
+  last: PushOutcome | null
+}
+
 export type NotificationKind = 'webhook' | 'discord' | 'slack'
 
 /** Where a project's build results are sent. The URL itself never comes back. */
