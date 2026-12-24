@@ -290,7 +290,8 @@ schedule)、Git 建置的 commit、花了多久;JSON 內容另有 `trigger` 與�
 專案設定的 **Releases** 分頁可以指定一個 repo,把建置好的檔案放到它的 Release:
 
 1. 選 **GitHub** 或 **Gitea / Forgejo**,貼上 repo 網址。
-2. 貼上能寫入這個 repo 的 token。GitHub 用 fine-grained token,只選這個 repo,權限 *Contents: Read and write*;Gitea 的
+2. 貼上能寫入這個 repo 的 token。GitHub 用 fine-grained token,只選這個 repo,權限 *Contents: Read and write*
+   (要用還不存在的 tag 手動發布時,再加上 *Workflows: Read and write*);Gitea 的
    repository 權限選 *Read and Write*。
 3. 按 **Save**,會順便檢查 token 能不能寫入。之後可以按 **Check access** 再檢查一次。
 
