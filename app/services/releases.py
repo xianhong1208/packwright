@@ -103,7 +103,7 @@ def _pack(output: StoredOutput, task_id: str, folder: Path) -> list[Path]:
     archive = folder / f"{output.name}.tar.gz"
     records = build_records.existing(task_id)
     if output.path.is_file():
-        archive.symlink_to(output.path)
+        archive.symlink_to(output.path.resolve())
     else:
         with tarfile.open(archive, "w:gz", compresslevel=6) as tar:
             tar.add(output.path, arcname=output.arcname)
