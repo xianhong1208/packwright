@@ -22,7 +22,7 @@ cleanup() {
         echo "---- container log (last 200 lines) ----"
         docker logs --tail 200 "$NAME" 2>&1 || true
     fi
-    docker rm -fv "$NAME" "$REGISTRY" >/dev/null 2>&1 || true
+    docker rm -fv "$NAME" "$NAME-nnp" "$REGISTRY" >/dev/null 2>&1 || true
     docker volume rm "$VOLUME" >/dev/null 2>&1 || true
     # The builds wrote into the mounted folder as the container's uid 1000;
     # remove those files as root inside a container, or rm here is refused.
@@ -59,7 +59,7 @@ start() {
     docker run -d --name "$NAME" -p "127.0.0.1:$PORT:5018" \
         -v "$VOLUME:/data" -v "$WORK/projects:/srv/projects" \
         -e BOOTSTRAP_ADMIN_PASSWORD="$PASSWORD" -e LOCAL_SOURCE_ROOTS=/srv/projects \
-        -v /var/run/docker.sock:/var/run/docker.sock \
+        -e GIT_ALLOWED_HOSTS=127.0.0.1 -v /var/run/docker.sock:/var/run/docker.sock \
         --group-add "$(stat -c %g /var/run/docker.sock)" \
         "$IMAGE" >/dev/null
     for _ in $(seq 1 90); do
@@ -84,9 +84,9 @@ cache=$(curl -fsS "${AUTH[@]}" "$BASE/api/monitoring/compile-cache")
 [ "$(echo "$cache" | json "d['enabled']")" = "True" ] || { echo "compile cache is off: $cache" >&2; exit 1; }
 echo "ok: compile cache on, store in $(echo "$cache" | json "d['directory']")"
 
-build() {   # build [more config fields, as JSON starting with a comma]
+build() {   # build [more config fields, as JSON starting with a comma] [project name]
     local body id status
-    body='{"project_name":"hello","config":{"project_name":"hello","project_type":"backend_only",
+    body='{"project_name":"'"${2:-hello}"'","config":{"project_name":"hello","project_type":"backend_only",
       "source_type":"local","project_path":"/srv/projects/hello","entry_point":"main.py",
       "python_version":"auto","pack_mode":"external","onefile":true,"verify_after_build":true'"${1:-}"'}}'
     id=$(curl -fsS -X POST "${AUTH[@]}" -H 'Content-Type: application/json' "$BASE/api/tasks" -d "$body" | json "d['id']")
@@ -112,6 +112,43 @@ second=$(build)
 hits=$(curl -fsS "${AUTH[@]}" "$BASE/api/history/$second" | json "(d['result'].get('compile_cache') or {}).get('hits', 0)")
 [ "$hits" -gt 0 ] || { echo "the rebuild reused no C files" >&2; exit 1; }
 echo "ok: rebuild reused $hits C files from the compile cache"
+
+# A Git build is isolated: code of the project tries to read the service's files, as
+# its package script and as the program in the smoke test. Its repository is served
+# from inside the container, the only place a build of this container can reach.
+isolation=$(curl -fsS "${AUTH[@]}" "$BASE/api/monitoring/isolation")
+[ "$(echo "$isolation" | json "d['available']")" = True ] || { echo "builds are not isolated: $isolation" >&2; exit 1; }
+docker cp -q scripts/smoke_hostile.sh "$NAME:/tmp/smoke_hostile.sh"
+docker exec -d "$NAME" bash /tmp/smoke_hostile.sh
+for _ in $(seq 1 30); do
+    docker exec "$NAME" git ls-remote http://127.0.0.1:5999/hostile.git >/dev/null 2>&1 && break
+    sleep 1
+done
+hostile=$(build ',"project_type":"fullstack","source_type":"git","project_path":"","git_url":"http://127.0.0.1:5999/hostile.git",
+  "git_ref":"main","frontend_dir":"web","frontend_output_dir":"dist","frontend_build_tool":"pnpm",
+  "frontend_build_command":"build","python_version":"3.12"' hostile)
+[ "$(curl -fsS "${AUTH[@]}" "$BASE/api/history/$hostile" | json "d['result']['isolation']['isolated']")" = True ]
+curl -fsS "${AUTH[@]}" "$BASE/api/tasks/$hostile/logs" > "$WORK/hostile.log"
+grep -q "npm script: tried everything" "$WORK/hostile.log" || { cat "$WORK/hostile.log" >&2; exit 1; }
+if grep -q "GOT IN" "$WORK/hostile.log"; then grep "GOT IN" "$WORK/hostile.log" >&2; exit 1; fi
+mkdir "$WORK/hostile"
+curl -fsS "${AUTH[@]}" "$BASE/api/history/$hostile/download" | tar -xz -C "$WORK/hostile"
+[ -f "$WORK/hostile/dist/web/dist/index.html" ] || { find "$WORK/hostile" | head -50 >&2; exit 1; }
+[ -z "$(find "$WORK/hostile" -type l)" ] || { echo "a link out of the build reached the download" >&2; exit 1; }
+[ -z "$(docker exec --user 0 "$NAME" find /data -uid +49999)" ] || { echo "files of a build account were left" >&2; exit 1; }
+[ -z "$(docker exec "$NAME" sh -c 'cat /proc/[0-9]*/status 2>/dev/null | grep "^Uid:.*500[01][0-9]"')" ] \
+    || { echo "a process of a build was left" >&2; exit 1; }
+echo "ok: a hostile Git build was isolated and left nothing"
+
+# Without the right to switch users, it still builds, and says that it does not isolate.
+docker run -d --name "$NAME-nnp" --security-opt no-new-privileges -e BOOTSTRAP_ADMIN_PASSWORD="$PASSWORD" "$IMAGE" >/dev/null
+for _ in $(seq 1 60); do
+    docker logs "$NAME-nnp" 2>&1 | grep -q "Builds are not isolated" && break
+    sleep 1
+done
+docker logs "$NAME-nnp" 2>&1 | grep "Builds are not isolated"
+docker rm -fv "$NAME-nnp" >/dev/null
+echo "ok: a container that may not switch users says so"
 
 # Every build's archive verifies where it is unpacked.
 mkdir "$WORK/unpacked"

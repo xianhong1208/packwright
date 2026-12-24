@@ -4,8 +4,9 @@
 #
 # Everything Packwright keeps (database, generated secrets, clones, outputs,
 # exported images, the compile cache) lives under /data: mount a volume there.
-# Builds run as the unprivileged user "packwright" (uid 1000). Read SECURITY.md:
-# anyone who can start a build can run code inside this container.
+# The service runs as the unprivileged user "packwright" (uid 1000), and each Git
+# build as an account of its own (uid 50000 and up). Read SECURITY.md: anyone who
+# can start a build can run code inside this container.
 
 # ---- Console (React) ---------------------------------------------------------
 FROM node:22-bookworm-slim AS console
@@ -53,9 +54,23 @@ RUN useradd --create-home --uid 1000 packwright \
  && mkdir -p /app /data /opt/uv \
  && chown packwright:packwright /app /data /opt/uv
 
-# Interpreters uv installs (for the Nuitka venvs below and for the .venv of each
-# Git-source build) live in the image, writable by the service so a build can
-# add a version it needs.
+# How the service starts a build as another account (app/services/isolation.py): a
+# copy of setpriv that may switch users, for the service's group only. A container
+# started with no-new-privileges or without the SETUID and SETGID capabilities
+# cannot use it, and then builds run as the service (BUILD_ISOLATION).
+# The names are for tools that look their user up; more builds at once work too.
+RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin \
+ && install -D -m 0750 -o root -g packwright /usr/bin/setpriv /usr/local/libexec/packwright/setpriv \
+ && setcap cap_setuid,cap_setgid+ep /usr/local/libexec/packwright/setpriv \
+ && apt-get purge -y --auto-remove libcap2-bin && rm -rf /var/lib/apt/lists/* \
+ && for uid in $(seq 50000 50015); do \
+      groupadd --gid "$uid" "pwbuild$uid" \
+      && useradd --uid "$uid" --gid "$uid" --no-create-home --home-dir /nonexistent \
+           --shell /usr/sbin/nologin "pwbuild$uid" || exit 1; \
+    done
+
+# Interpreters uv installs (for the Nuitka venvs below, and found by builds on
+# their PATH) live in the image.
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \

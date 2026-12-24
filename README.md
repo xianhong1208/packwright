@@ -86,6 +86,8 @@ what comes next.
   not change, and builds running together share the machine's cores.
 - **Accounts, roles, permissions.** JWT sessions with refresh-token rotation, roles and permissions,
   login history and an audit log. The first start creates the administrator.
+- **Isolated builds.** Each Git build runs as a system account of its own: its code cannot read Packwright's
+  secrets and database or another build's files.
 - **Built to run unattended.** Background sweeps reclaim workspace and exported-image disk space on a
   schedule, and a systemd unit or Docker keeps the service up.
 
@@ -160,9 +162,10 @@ the data lives are in [How Packwright works](docs/how-it-works.md); every settin
 in [docs/configuration.md](docs/configuration.md).
 
 **Security.** Packwright runs build commands from the projects it builds, so anyone who may start a
-build can run code as the service's user: approving accounts is the real security boundary. URL
-validation, path confinement, a filtered build environment and rate limits are defence in depth, not a
-sandbox. Run it on an isolated host behind HTTPS, and keep `TRUSTED_PROXY_IPS` empty unless a proxy
+build can run code on the server: approving accounts is the real security boundary. In the Docker
+image, or as root, each Git build runs [as an account of its own](docs/configuration.md#build-isolation);
+elsewhere builds run as the service's user, and the Machine page says so. URL validation, path
+confinement, a filtered build environment and rate limits are defence in depth, not a sandbox. Run it on an isolated host behind HTTPS, and keep `TRUSTED_PROXY_IPS` empty unless a proxy
 really rewrites `X-Forwarded-For`. [SECURITY.md](SECURITY.md) has the trust model, the known
 limitations and how to report a vulnerability.
 

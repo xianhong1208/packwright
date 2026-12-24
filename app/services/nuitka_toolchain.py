@@ -62,6 +62,7 @@ def isolated_python(cache_dir: Path) -> str:
         for dist in installed.values():
             for top in sorted({f.parts[0] for f in dist.files or []} - {"..", "__pycache__"}):
                 (site_packages / top).symlink_to(Path(str(dist.locate_file(top))).absolute())
+        staging.chmod(0o755)  # mkdtemp's 0700 would keep an isolated build out
         if folder.exists() and not _usable(folder):
             shutil.rmtree(folder)
         try:

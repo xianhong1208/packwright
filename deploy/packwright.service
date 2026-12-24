@@ -35,6 +35,11 @@ Type=exec
 # workspace, and call docker. It's also the owner of .venv and .venv-py3XX --
 # switching users breaks all of uv's interpreter symlinks, which is exactly why
 # the per-version venvs once failed en masse (see scripts/setup_nuitka_venvs.sh).
+#
+# Root also lets each Git build run as an unprivileged account of its own
+# (docs/configuration.md, "Build isolation"). For that, those accounts have to be
+# able to run the interpreters: create .venv and .venv-py3XX with
+# UV_PYTHON_INSTALL_DIR=/opt/uv/python, because uv's default is under /root.
 User=root
 Group=root
 WorkingDirectory=/opt/packwright
@@ -43,6 +48,7 @@ WorkingDirectory=/opt/packwright
 # can't find.
 Environment=PATH=/opt/packwright/.venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=PYTHONUNBUFFERED=1
+Environment=UV_PYTHON_INSTALL_DIR=/opt/uv/python
 
 # Secrets are brought in from here rather than pydantic-settings reading .env
 # directly.

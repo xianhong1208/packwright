@@ -30,7 +30,7 @@ from app.api.websocket import router as websocket_router
 from app.config import get_settings
 from app.database import close_db, init_db
 from app.middleware.rate_limiter import RateLimitMiddleware, RateLimitConfig
-from app.services import download_caches, publishing, workspace_cleanup
+from app.services import download_caches, isolation, publishing, workspace_cleanup
 
 settings = get_settings()
 
@@ -107,6 +107,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.info("Reconciled %d orphaned task(s) left by a previous run → failed", _n)
     # Put back project files that a build interrupted by that crash left changed
     # (entry-point loader, frontend .env, .dockerignore). Before any build can run.
+    # Isolation first: it takes those files back from the accounts the builds ran as.
+    await isolation.start()
     from app.services.source_guard import recover_interrupted
     await asyncio.to_thread(recover_interrupted)
     await asyncio.to_thread(publishing.clear_scratch)

@@ -57,7 +57,7 @@ def report_path(task_id: str) -> Path:
 
 def note_toolchain(task_id: str, nuitka_python: str) -> None:
     """Remember which interpreter compiled: its own packages can end up in the binary."""
-    (build_records_dir(task_id) / _TOOLCHAIN).write_text(str(Path(nuitka_python).parent.parent), encoding="utf-8")
+    report_path(task_id).with_name(_TOOLCHAIN).write_text(str(Path(nuitka_python).parent.parent), encoding="utf-8")
 
 
 def existing(task_id: str) -> list[Path]:

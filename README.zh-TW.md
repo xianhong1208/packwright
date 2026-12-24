@@ -57,6 +57,7 @@ pnpm 或 bun 建置前端、把兩者打包在一起，還能把結果匯出成 
 - **推送 image。** Docker image 用同樣的方式推送到 Docker Hub、GHCR、Gitea 或私有 registry，標籤是版本號，也可以同時更新 `latest`。
 - **重建更快。** 裝了 [ccache](https://ccache.dev/)，Nuitka 會重用沒變的 C 檔；同時進行的建置會分攤機器的核心。
 - **帳號、角色、權限。** JWT session 與 refresh token 輪替、角色與權限、登入歷史與稽核日誌。首次啟動時建立管理員。
+- **建置隔離。** 每個 Git 建置都用獨立的系統帳號執行：專案的程式碼讀不到 Packwright 的密鑰與資料庫，也讀不到其他建置的檔案。
 - **可長期無人值守。** 背景排程定期回收工作區與匯出 image 的磁碟空間，systemd unit 或 Docker 讓服務保持常駐。
 
 ## 安裝
@@ -119,8 +120,9 @@ uv run python main.py         # 先套用 migration,再於 http://0.0.0.0:5018 �
 所有設定都是環境變數，沒有任何必填項：大多數安裝會用到的設定與資料放在哪裡，見[運作方式](docs/how-it-works.zh-TW.md)；所有設定與
 預設值見 [docs/configuration.md](docs/configuration.md)（英文）。
 
-**安全性。** Packwright 會執行它所建置專案裡的建置指令，所以任何能啟動建置的人，都能以服務使用者的身分執行程式碼：**帳號核准才是
-真正的安全邊界**。URL 驗證、路徑限制、過濾過的建置環境與速率限制是縱深防禦，不是沙箱。請跑在隔離的主機上、前面掛 HTTPS，除非真的
+**安全性。** Packwright 會執行它所建置專案裡的建置指令，所以任何能啟動建置的人，都能在這台伺服器上執行程式碼：**帳號核准才是
+真正的安全邊界**。用 Docker image 或以 root 執行時，每個 Git 建置都有[獨立的帳號](docs/manual.zh-TW.md#建置隔離)；其他情況仍用服務
+帳號執行，Machine 頁會標示。URL 驗證、路徑限制、過濾過的建置環境與速率限制是縱深防禦，不是沙箱。請跑在隔離的主機上、前面掛 HTTPS，除非真的
 有代理改寫 `X-Forwarded-For`，否則 `TRUSTED_PROXY_IPS` 保持空白。信任模型、已知限制與回報漏洞的方式見 [SECURITY.md](SECURITY.md)。
 
 ## 文件

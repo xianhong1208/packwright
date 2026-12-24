@@ -575,6 +575,13 @@ class BuildRecords(BaseModel):
     error: str | None = None
 
 
+class IsolationRecord(BaseModel):
+    """Whether the build ran as an account of its own (app/services/isolation)."""
+
+    isolated: bool
+    reason: str | None = None  # why not
+
+
 class BuildResult(BaseModel):
     """Structured build outcome attached to a task (built up incrementally)."""
 
@@ -603,6 +610,8 @@ class BuildResult(BaseModel):
     port_check: PortCheck | None = None
     # None for builds made before they were written.
     records: BuildRecords | None = None
+    # None for builds made before builds could be isolated.
+    isolation: IsolationRecord | None = None
 
 
 class FileKey(BaseModel):

@@ -97,6 +97,20 @@ def group_listeners(pgid: int, proc: Path = Path("/proc")) -> set[Listener]:
     return found
 
 
+def user_listeners(uid: int, proc: Path = Path("/proc")) -> set[Listener]:
+    """The TCP ports the processes of ``uid`` listen on. The tables name each socket's
+    user, so this needs no access to the processes themselves."""
+    found: set[Listener] = set()
+    for name in ("tcp", "tcp6"):
+        try:
+            text = (proc / "net" / name).read_text()
+        except OSError:
+            continue
+        rows = [line.split() for line in text.splitlines()[1:]]
+        found |= parse_proc_net_tcp(text, {row[9] for row in rows if len(row) > 9 and row[7] == str(uid)})
+    return found
+
+
 def port_check(listeners: set[Listener], expected: int, *, container: bool = False) -> dict | None:
     """Compare what the program listens on with the image's EXPOSE/PORT.
 

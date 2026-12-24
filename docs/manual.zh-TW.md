@@ -746,7 +746,7 @@ Packwright 的工作就是**執行目標專案的程式碼**:Git 模式會 clone
 `npm run build`(也就是對方 `package.json` 裡的 scripts),驗證階段會直接執行編出來的執行檔。
 這對任何 build server 都是本質性的。結論是:
 
-> **擁有 `task:create` 的使用者,實質上擁有以服務帳號在這台伺服器上執行指令的能力。**
+> **擁有 `task:create` 的使用者,實質上擁有在這台伺服器上執行指令的能力。**
 
 所以真正的安全邊界是**帳號核准**,而不是打包流程裡的檢查:
 
@@ -757,6 +757,44 @@ Packwright 的工作就是**執行目標專案的程式碼**:Git 模式會 clone
 
 請把 Packwright 跑在隔離的主機上。完整說明與回報漏洞的方式見 [SECURITY.md](../SECURITY.md)。
 
+### 建置隔離
+
+每個 Git 建置都用一個獨立、沒有特權的系統帳號執行專案的程式碼(套件的 scripts、`setup.py`、煙霧測試裡的程式)。這個帳號:
+
+- 打不開 Packwright 的 `.env`、資料庫、匯出的 image 與建置紀錄,也打不開其他建置的檔案;
+- 有自己的 HOME 與暫存目錄,建置結束就刪除;留在背景的程序也會一併停止;
+- 仍然可以使用網路、CPU、記憶體與磁碟,也讀得到主機上所有帳號都能讀的檔案。
+
+clone、`docker build` 與打包輸出仍由服務自己執行。原始碼或輸出裡指向建置資料夾外面的連結會被移除,日誌會列出是哪些。
+
+**確認有沒有生效。** **Machine** 頁的 *Build isolation* 會顯示目前狀態,管理員還看得到無法隔離的原因;每個建置的頁面也會寫這次有沒有隔離。
+
+| `BUILD_ISOLATION` | 行為 |
+|---|---|
+| `auto`(預設) | 可以隔離就隔離;不行就照舊用服務帳號建置,並在日誌與 Machine 頁警告 |
+| `required` | 無法隔離的建置直接拒絕 |
+| `off` | 一律用服務帳號建置 |
+
+**需要的條件**(Docker image 都已備妥):
+
+- 服務以 root 執行,或使用 Packwright 的 Docker image。容器如果加了 `no-new-privileges`、拿掉 `SETUID`、`SETGID` 或 `CHOWN`
+  能力,或改用別的使用者執行,就無法隔離。
+- 建置工具(uv、Node、`.venv-py3*` 與它們連到的 Python)必須所有帳號都能執行。uv 預設把 Python 裝在安裝者的家目錄,root 的家目錄
+  別的帳號進不去,所以建立 `.venv` 與 `.venv-py3*` 時,以及執行服務時,都要設 `UV_PYTHON_INSTALL_DIR=/opt/uv/python`。
+- `GIT_WORKSPACE_DIR` 上面的每一層資料夾都要讓所有帳號能進入(`chmod o+x`)。
+- 從 `BUILD_UID_START`(預設 50000)開始的 `MAX_CONCURRENT_BUILDS` 個 uid 不能給別的用途:建置結束時,該 uid 的所有程序都會被停止。
+  同一台主機跑第二個 Packwright 時,要設不同的範圍。
+
+**和以前不同的地方:**
+
+- 隔離的建置**不會讀服務帳號家目錄裡的設定**,例如 `~/.npmrc`、`~/.netrc`、`~/.config/uv/uv.toml`。私有 registry 請改用
+  `NPM_CONFIG_*`、`BUILD_ENV_PASSTHROUGH`,或寫在專案裡。
+- **快取每個專案一份**,放在 `GIT_WORKSPACE_DIR/.caches`,專案之間不能互相讀取或竄改。每個專案的第一次建置都要重新下載與編譯。
+  同一個專案同時有兩個建置時,只有一個用得到快取,另一個從頭開始。
+
+**本機資料夾的建置不隔離**(`LOCAL_SOURCE_ROOTS`):檔案屬於別人,所以仍用服務帳號執行,建置頁會標示 *Not isolated*;設為 `required`
+時會拒絕這種建置。
+
 ### 建置看得到哪些主機環境變數
 
 前端建置、Docker 建置與 Nuitka 編譯都會執行專案自己的程式碼,所以**不會**繼承服務的整個環境:
@@ -766,8 +804,7 @@ CA 憑證設定(`SSL_CERT_FILE`、`NODE_EXTRA_CA_CERTS` 等)、`CC`/`CXX`,以及
 `JWT_SECRET_KEY`、`SETTINGS_ENCRYPTION_KEY` 因此不會被建置拿到。
 
 建置還需要主機上的其他變數時,寫進 `BUILD_ENV_PASSTHROUGH`(逗號分隔的名稱);只有某個專案要用的值,
-放在該專案的建置設定裡。注意建置仍以服務帳號執行,讀得到該帳號能讀的檔案(包括 `.env`),
-所以服務請用專用、非 root 的帳號跑。
+放在該專案的建置設定裡。
 
 ### 建置設定裡的環境變數
 
@@ -866,7 +903,10 @@ data/
 | npm、yarn、pnpm、bun 合計(`FRONTEND_CACHE_DIR`) | `FRONTEND_CACHE_MAX_GB`(5 GiB) |
 | ccache | ccache 自己控制(5 GiB,用 `CCACHE_MAXSIZE` 調整) |
 
-清理只在沒有建置執行時進行:會等進行中的建置結束,這段時間送出的建置則等清理完才開始。上限設為 `0` 就不清。
+隔離的建置改用每個專案自己的快取(見[建置隔離](#建置隔離)),上限是所有專案合計:uv 與前端沿用上表的設定,C 編譯快取是
+`COMPILE_CACHE_MAX_GB`(5 GiB)。超過時,從最久沒建置的專案開始刪除,正在使用的不動。
+
+上表的快取只在沒有建置執行時清理:會等進行中的建置結束,這段時間送出的建置則等清理完才開始。上限設為 `0` 就不清。
 
 ### 備份
 
@@ -1029,6 +1069,7 @@ gunzip -c packwright-<時間>.sql.gz | psql -h HOST -U USER -d DBNAME    # Postg
 | GET | `/api/history/{id}/image` | 看得到該建置的人 | 推送狀態與上次結果 |
 | POST | `/api/history/{id}/image` | 專案建立者或 `project:manage` | 推送這次建置的 image:`{"tag"}` |
 | GET | `/api/monitoring/stats` | 登入 | CPU、記憶體、磁碟與編譯環境狀態 |
+| GET | `/api/monitoring/isolation` | 登入 | 建置有沒有隔離;只有管理員(`role:manage`)看得到原因 |
 | GET | `/api/monitoring/compile-cache` | 登入 | 編譯快取(ccache)是否啟用、大小與位置 |
 | GET | `/api/monitoring/build-stats` | `history:view_own / history:view_all` | 首頁的建置統計 |
 | GET | `/health` | 公開 | 健康檢查與版本 |

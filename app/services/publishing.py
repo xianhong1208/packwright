@@ -152,7 +152,9 @@ def stored_token(target: Any) -> str:
 
 def scratch() -> Path:
     # Beside the outputs, for the space; the sweeps skip names that start with a dot.
-    return Path(get_settings().git_workspace_dir).resolve() / ".releases"
+    folder = Path(get_settings().git_workspace_dir).resolve() / ".releases"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)  # not for running builds to read
+    return folder
 
 
 def clear_scratch() -> None:

@@ -66,6 +66,9 @@ def queue(mocker, monkeypatch):
     mocker.patch.object(build_dispatcher.notifications, "notify_build_soon")
     mocker.patch.object(build_dispatcher.releases, "publish_tag_build", mocker.AsyncMock())
     mocker.patch.object(build_dispatcher.image_push, "push_tag_build", mocker.AsyncMock())
+    # Whether a build is isolated has its own tests too (test_isolation.py).
+    mocker.patch.object(build_dispatcher.isolation, "plan", mocker.AsyncMock(
+        return_value=build_dispatcher.isolation.Plan(False, "a test")))
     # The Config stage (packwright.toml) has its own tests; here no folder has one.
     mocker.patch.object(build_dispatcher, "_config_stage", mocker.AsyncMock(side_effect=lambda tid, cfg, root: cfg))
     return state
