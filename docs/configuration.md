@@ -131,7 +131,7 @@ project only, and only its last characters are ever shown. Changing the address 
 
 | Service | Token |
 |---|---|
-| GitHub | Fine-grained, for this one repository, *Contents: Read and write* |
+| GitHub | Fine-grained, for this one repository, *Contents: Read and write*. Add *Workflows: Read and write* to publish by hand under tags that do not exist yet |
 | Gitea, Forgejo | Repository scope, *Read and Write* |
 
 See [How it works](how-it-works.md#releases) for what is published, and when.

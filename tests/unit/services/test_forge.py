@@ -26,7 +26,9 @@ class Server:
         self.kind, self.releases, self.fail, self.calls, self.next_id = kind, [], {}, [], 1
         self.page = 100 if kind == "github" else 50
         self.can_push = self.token_writes = True
-        self.commits = {"c" * 40}
+        self.tags = set()
+        # GitHub: commits whose workflow files differ from the default branch's.
+        self.other_workflows = set()
 
     def add(self, tag, files=(), **extra):
         release = {
@@ -55,6 +57,10 @@ class Server:
         self.calls.append((method, what, request))
         if f"{method} {what}" in self.fail:
             return httpx.Response(self.fail[f"{method} {what}"], json={"message": "it went wrong"})
+        if "/git/matching-refs/tags/" in path:
+            assert self.kind == "github"
+            start = path.split("/git/matching-refs/tags/")[1]
+            return httpx.Response(200, json=[{"ref": f"refs/tags/{t}"} for t in sorted(self.tags) if t.startswith(start)])
         if what == "repository":
             return httpx.Response(200, json={"permissions": {"push": self.can_push}})
         numbers = [int(n) for n in re.findall(r"/(\d+)(?=/|$)", path)]
@@ -81,6 +87,8 @@ class Server:
             return httpx.Response(204)
         if method == "POST":
             asked = json.loads(body)
+            if asked.get("target_commitish") in self.other_workflows:
+                return httpx.Response(403, json={"message": "Resource not accessible by personal access token"})
             return httpx.Response(201, json=self.shown(self.add(asked.pop("tag_name"), **asked)))
         if method == "PATCH":
             release.update(json.loads(body))
@@ -128,6 +136,19 @@ def test_tc_forge_001_a_new_release_is_public_only_once_complete(server, client,
     writes = [(m, w) for m, w, _ in server.calls if m != "GET"]
     assert writes == [("POST", "release"), ("POST", "upload"), ("POST", "upload"), ("PATCH", "release")]
     assert json.loads(next(r for m, w, r in server.calls if (m, w) == ("POST", "release")).read())["draft"] is True
+
+
+def test_tc_forge_015_an_old_tag_with_other_workflow_files(server, client, files):
+    """TC-FORGE-015: GitHub refuses such a commit from a token without Workflows even when the tag is there, where the
+    commit is of no use, so it is not sent; without the tag, the message says what to do."""
+    if server.kind == "gitea":
+        pytest.skip("Gitea has no such rule")
+    server.other_workflows, server.tags = {"c" * 40}, {"v1.0.0", "v1.1.0-rc1"}
+    client.publish("v1.0.0", files, draft=False, commit="c" * 40)
+    assert "target_commitish" not in server.releases[0] and server.releases[0]["draft"] is False
+    with pytest.raises(ReleaseError, match="no tag v1.1.0 yet.*Workflows"):
+        client.publish("v1.1.0", files, draft=False, commit="c" * 40)
+    assert len(server.releases) == 1
 
 
 def test_tc_forge_002_a_new_release_can_stay_a_draft(server, client, files):

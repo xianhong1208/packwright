@@ -179,6 +179,14 @@ class Forge:
         doing = "Looking for the release"
         return next((r for r in self._pages(f"{self.repository.api}/releases", doing) if r.get("tag_name") == tag), None)
 
+    def _has_tag(self, tag: str) -> bool:
+        """Whether GitHub has the tag; it then does not use a commit that is sent along, but may refuse
+        it (see publish). Gitea just ignores one, so it is not asked."""
+        if self.repository.kind == "gitea":
+            return False
+        found = self._call("GET", f"{self.repository.api}/git/matching-refs/tags/{quote(tag)}", "Looking for the tag")
+        return any(ref.get("ref") == f"refs/tags/{tag}" for ref in found or [])
+
     def _files(self, release: dict) -> list[dict]:
         if self.repository.kind == "gitea":  # its asset list has no pages
             return self._call("GET", f"{self.repository.api}/releases/{release['id']}/assets", "Listing its files") or []
@@ -198,9 +206,18 @@ class Forge:
         created = release is None
         if release is None:
             body: dict[str, Any] = {"tag_name": tag, "name": tag, "draft": True}
-            if commit:
+            if commit and not self._has_tag(tag):
                 body["target_commitish"] = commit
-            release = self._call("POST", f"{self.repository.api}/releases", "Creating the release", json=body)
+            try:
+                release = self._call("POST", f"{self.repository.api}/releases", "Creating the release", json=body)
+            except ReleaseError as error:
+                if "target_commitish" in body and self.repository.kind == "github" and "HTTP 403" in str(error):
+                    raise ReleaseError(
+                        f"{error}. There is no tag {tag} yet, and GitHub refuses to put one on a commit whose workflow files "
+                        "differ from the default branch's unless the token also has Workflows: Read and write. Push the tag "
+                        "first, or give the token that permission"
+                    ) from error
+                raise
         elif release.get("immutable"):
             raise ReleaseError(f"The release {tag} is immutable; files cannot be added to it")
         else:
