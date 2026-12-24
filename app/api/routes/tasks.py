@@ -37,7 +37,6 @@ from app.services.auth import (
 )
 from app.services import build_records
 from app.services.build_dispatcher import start_build_task
-from app.services.paths import download_name
 from app.services.task_manager import task_manager
 from app.services.permission import (
     get_current_user,
@@ -1193,9 +1192,6 @@ async def download_output(
     return _serve_task_output(task)
 
 
-_OUTPUT_GONE = "This build's output has been cleaned up; build it again"
-
-
 def _serve_task_output(task) -> Response:
     """Build the response that streams a completed task's artifact.
 
@@ -1205,36 +1201,19 @@ def _serve_task_output(task) -> Response:
     if task.status != "completed":
         raise HTTPException(status_code=400, detail="Only completed tasks can be downloaded")
 
-    from app.services.packwright_toml import built_config
-
-    # What the build was made with: packwright.toml may have changed the output
-    # directory, the image name or whether it is an image at all.
-    config = built_config(task.effective_config, task.config)
-    if not config:
+    if not (task.effective_config or task.config):
         raise HTTPException(status_code=400, detail="Task has no config")
 
     from app.services import artifact_retention
-    from app.services.artifacts import KEPT_OUTPUT_KEY
-    from app.services.paths import (
-        UnsafePathError,
-        docker_export_path,
-        git_workspace,
-        legacy_docker_export_path,
-        safe_join,
-        task_source_root,
-    )
+    from app.services.artifacts import OutputGone, stored_output
+    from app.services.paths import UnsafePathError
 
-    project_path = task_source_root(task.task_id, config)
-    kept = bool((task.result or {}).get(KEPT_OUTPUT_KEY))
-    if kept:
-        # A local build's own copy of its output (artifacts.py), not the folder,
-        # which by now may hold a later build's files.
-        project_path = git_workspace(task.task_id)
-    output_dir_name = config.get("output_dir", "dist")
     try:
-        output_path = safe_join(project_path, output_dir_name)
+        output = stored_output(task)
     except UnsafePathError:
         raise HTTPException(status_code=403, detail="Invalid output path")
+    except OutputGone as gone:
+        raise HTTPException(status_code=404, detail=str(gone))
 
     # Docker builds: the exported image .tar.gz already exists on disk, so serve
     # it with FileResponse rather than a hand-rolled StreamingResponse. This is
@@ -1245,29 +1224,13 @@ def _serve_task_output(task) -> Response:
     # Content-Length (exact size → clean completion), supports HTTP Range (so an
     # interrupted download can RESUME instead of restarting), and uses sendfile
     # for speed.
-    if config.get("docker_enabled"):
-        image_file = docker_export_path(task.task_id)
-        if not image_file.exists() and config.get("docker_image_name"):
-            # Exports made before files were keyed by task were named after the
-            # image. Only an explicit image name is trusted for the fallback.
-            image_file = legacy_docker_export_path(config["docker_image_name"])
-
-        if not image_file.exists():
-            raise HTTPException(status_code=404, detail=_OUTPUT_GONE)
-
-        # Use docker_image_name for download filename, fallback to project name
-        dl_name = download_name(config.get("docker_image_name", "") or task.project_name, task.version)
+    if output.path.is_file():
         return FileResponse(
-            path=image_file,
+            path=output.path,
             media_type="application/gzip",
-            filename=f"{dl_name}.tar.gz",  # sets Content-Disposition: attachment
+            filename=f"{output.name}.tar.gz",  # sets Content-Disposition: attachment
             headers={"X-Accel-Buffering": "no"},  # no-op without nginx; harmless
         )
-
-    if not output_path.exists() or not output_path.is_dir():
-        if kept or config.get("source_type") == "git":
-            raise HTTPException(status_code=404, detail=_OUTPUT_GONE)
-        raise HTTPException(status_code=404, detail="Output directory not found")
 
     # Stream the .tar.gz to the client AS IT IS BUILT, rather than building the
     # whole archive to a temp file first and only then streaming. The old
@@ -1282,9 +1245,9 @@ def _serve_task_output(task) -> Response:
     # chunks to the event loop through a small bounded queue (natural backpressure
     # — the worker parks when the queue is full, so we never buffer the whole
     # archive in RAM).
-    dl_name = download_name(config.get("output_name", "") or task.project_name, task.version)
-    src_dir = str(output_path)
-    arcname = output_dir_name
+    dl_name = output.name
+    src_dir = str(output.path)
+    arcname = output.arcname
     records = build_records.existing(task.task_id)
 
     async def stream_targz() -> AsyncIterator[bytes]:

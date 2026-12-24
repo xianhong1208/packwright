@@ -115,6 +115,26 @@ cache directory. zstandard itself is left out unless the project installs it.
 What a list does not cover is written in the SBOM, on the build's page and in the build log. If the files cannot be
 written, the build still succeeds and its page says why they are missing.
 
+## Releases
+
+A project can publish its builds to the releases of one GitHub or Gitea (Forgejo) repository, set in the **Releases** tab of its
+settings. It need not be the repository the source comes from.
+
+- **When.** A passed build of a Git tag is published to that tag's release by itself (this can be turned off). Any other passed build
+  can be published from its page, under its version or another tag, by the project's creator or a holder of `project:manage`. A tag
+  build that an override pointed at a different repository is not published by itself.
+- **What.** `<name>-<version>.tar.gz` (the same content as the download, or the exported image of a Docker build),
+  `<name>-<version>.tar.gz.sha256` and `<name>-<version>.sbom.cdx.json`. Builds with different names can share a release.
+- **A new release** is a draft until every file is uploaded. It then stays a draft for a person to publish, or becomes public if
+  the project says so. If the tag does not exist yet, the server creates it when the release is published: on the commit that was
+  built when the repository is the source, and otherwise on the default branch.
+- **An existing release** keeps its title, text and state and gains the files. If it already has a file of the same name, nothing is
+  uploaded: delete the old file first, or use another version.
+- **When it fails,** the build stays passed, its page says why, and what the attempt had uploaded is removed so that it can be
+  repeated. GitHub takes files under 2 GiB; the limit of a Gitea is its own setting.
+
+Uploads run after the build, outside its slot, and the output is not cleaned up while they do. Stopping Packwright stops them.
+
 ## Docker images
 
 A backend or full-stack build with Docker on is compiled on the host first, and the image only copies

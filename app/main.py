@@ -23,12 +23,13 @@ from app.api.routes.notifications import router as notifications_router
 from app.api.routes.monitoring import router as monitoring_router
 from app.api.routes.api_tokens import router as api_tokens_router
 from app.api.routes.hooks import receive_router as hooks_receive_router, router as hooks_router
+from app.api.routes.releases import router as releases_router
 from app.api.routes.schedules import router as schedules_router
 from app.api.websocket import router as websocket_router
 from app.config import get_settings
 from app.database import close_db, init_db
 from app.middleware.rate_limiter import RateLimitMiddleware, RateLimitConfig
-from app.services import download_caches, workspace_cleanup
+from app.services import download_caches, releases, workspace_cleanup
 
 settings = get_settings()
 
@@ -107,6 +108,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # (entry-point loader, frontend .env, .dockerignore). Before any build can run.
     from app.services.source_guard import recover_interrupted
     await asyncio.to_thread(recover_interrupted)
+    await asyncio.to_thread(releases.clear_scratch)
     # Background task: periodic workspace cleanup (git mode only).
     # Safe to start unconditionally — the loop itself honors
     # settings.workspace_cleanup_enabled and no-ops if disabled.
@@ -123,6 +125,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         yield
     finally:
         # Shutdown
+        await releases.shutdown()
         cache_sweep_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await cache_sweep_task
@@ -215,6 +218,7 @@ app.include_router(api_tokens_router)
 app.include_router(hooks_router)
 app.include_router(hooks_receive_router)
 app.include_router(schedules_router)
+app.include_router(releases_router)
 app.include_router(websocket_router)
 
 

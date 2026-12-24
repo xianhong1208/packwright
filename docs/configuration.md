@@ -123,6 +123,19 @@ The plain webhook receives:
 `event` is `passed`, `failed` or `test` (the tab's *Send test*); `diagnosis` is `null` unless the
 build failed.
 
+## Publishing to a release
+
+A project's settings have a **Releases** tab: one GitHub, GitHub Enterprise, Gitea or Forgejo repository and a token that can write
+to it. There are no environment variables for it. The token is stored encrypted with `SETTINGS_ENCRYPTION_KEY`, is used for this
+project only, and only its last characters are ever shown. Changing the address to another server needs a new token.
+
+| Service | Token |
+|---|---|
+| GitHub | Fine-grained, for this one repository, *Contents: Read and write*. Add *Workflows: Read and write* to publish by hand under tags that do not exist yet |
+| Gitea, Forgejo | Repository scope, *Read and Write* |
+
+See [How it works](how-it-works.md#releases) for what is published, and when.
+
 ## Secrets
 
 | Variable | Default | Description |
