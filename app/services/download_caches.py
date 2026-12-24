@@ -10,6 +10,9 @@ A cache over its cap is first cleaned with the tools' own commands, which drop
 what they no longer need. If it is still over, it is emptied; the next builds
 download again. Both happen only while no build runs (build_dispatcher.no_builds):
 an install that loses its cache halfway fails.
+
+Isolated builds (isolation.py) do not use these: each project has its own set of caches,
+and the same caps hold for all of them together (sweep_project_caches).
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ from pathlib import Path
 
 from app import config
 from app.schemas.task import FrontendBuildTool
+from app.services import isolation
 from app.services.build_env import build_environment
 
 logger = logging.getLogger(__name__)
@@ -53,9 +57,8 @@ def _absolute(value: str) -> Path | None:
     return Path(value).expanduser().resolve() if value.strip() else None
 
 
-def frontend_environment(tool: FrontendBuildTool, base: Mapping[str, str]) -> dict[str, str]:
-    """``base`` with the caches of the frontend tools inside FRONTEND_CACHE_DIR."""
-    root = frontend_cache_dir()
+def frontend_environment(tool: FrontendBuildTool, base: Mapping[str, str], root: Path | None) -> dict[str, str]:
+    """``base`` with the caches of the frontend tools inside ``root``; None leaves them alone."""
     if root is None:
         return dict(base)
     # npm's for every tool: the scripts of a yarn or pnpm project call npx too.
@@ -99,6 +102,55 @@ async def sweep_download_caches() -> list[str]:
     return cleaned
 
 
+async def sweep_project_caches() -> list[str]:
+    """The caches of isolated builds, one set per project: drop those of deleted projects,
+    then, for each kind that is over its cap in all projects together, the ones not used
+    for longest. A project whose build runs now is left alone. The dropped ones."""
+    from sqlalchemy import select
+
+    from app.database import async_session
+    from app.models.project import Project
+
+    settings = config.get_settings()
+    root = isolation.cache_root()
+    if not settings.workspace_cleanup_enabled or not root.is_dir():
+        return []
+    async with async_session() as db:
+        projects = {str(i) for i in (await db.execute(select(Project.id))).scalars()}
+    dropped = []
+
+    async def drop(project: str, path: Path) -> bool:
+        with isolation.hold_cache(project) as free:
+            if free:
+                await asyncio.to_thread(shutil.rmtree, path, onerror=_log_undeleted)
+                dropped.append(str(path.relative_to(root)))
+            return free
+
+    kept = []
+    for folder in sorted(root.iterdir(), key=lambda p: p.stat().st_mtime):
+        if folder.name in projects:
+            kept.append(folder)
+        else:
+            await drop(folder.name, folder)
+    caps = {"uv": settings.uv_cache_max_gb, "frontend": settings.frontend_cache_max_gb,
+            "compile": settings.compile_cache_max_gb}
+    for kind, cap_gb in caps.items():
+        if cap_gb <= 0:
+            continue
+        sizes = {f: await asyncio.to_thread(disk_usage, f / kind) for f in kept if (f / kind).is_dir()}
+        total = sum(sizes.values())
+        for folder, size in sizes.items():  # the longest unused first
+            if total <= cap_gb * GIB:
+                break
+            used = folder.stat()
+            if await drop(folder.name, folder / kind):
+                total -= size
+                os.utime(folder, ns=(used.st_atime_ns, used.st_mtime_ns))  # still when a build used it
+    if dropped:
+        logger.info("Dropped caches of isolated builds: %s", ", ".join(dropped))
+    return dropped
+
+
 async def _clean(name: str, root: Path, cap: int) -> None:
     from app.services.build_dispatcher import no_builds
 
@@ -133,7 +185,7 @@ async def _prune_frontend(root: Path) -> None:
         (FrontendBuildTool.PNPM, ["pnpm", "store", "prune"]),
     ):
         if (root / tool.value).is_dir() and shutil.which(command[0]):
-            await _run(command, root, frontend_environment(tool, {}))
+            await _run(command, root, frontend_environment(tool, {}, root))
 
 
 def _empty_frontend(root: Path) -> None:
@@ -212,6 +264,7 @@ async def sweep_loop() -> None:
     while True:
         try:
             await sweep_download_caches()
+            await sweep_project_caches()
         except Exception:
             logger.exception("Download cache sweep raised an exception")
         await asyncio.sleep(max(1, config.get_settings().workspace_cleanup_interval_hours) * 3600)

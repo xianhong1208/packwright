@@ -42,6 +42,7 @@ Everything is environment-driven, and nothing is required. `.env.example` lists 
 | `LOCAL_SOURCE_ROOTS` | *(empty)* | CSV of absolute prefixes a local-source build may read; empty disables local mode. |
 | `UV_BIN` / `PRE_BUILD_PATH` | auto | uv binary and subprocess PATH; auto-detected when empty. |
 | `BUILD_ENV_PASSTHROUGH` | *(empty)* | CSV of extra host variables builds may see. Builds get only the basics, proxy/CA settings and tool configuration (`NPM_CONFIG_*`, `DOCKER_*`, …), never the service's secrets. |
+| `BUILD_ISOLATION` | `auto` | Run each Git build as an account of its own that cannot read Packwright's files or other builds; `required` refuses builds that cannot be isolated ([details](configuration.md#build-isolation)). |
 | `MAX_CONCURRENT_BUILDS` | `3` | Simultaneous builds; the rest wait in the queue. |
 | `PUBLIC_URL` | *(empty)* | The address people open Packwright at; build notifications link to the build with it. |
 | `TRUSTED_PROXY_IPS` | *(empty)* | Proxy IPs whose `X-Forwarded-For` may be trusted; empty is safest. |
@@ -57,6 +58,7 @@ Packwright writes everything under a single `data/` directory. By default these 
 data/
 ├── packwright.db       # SQLite database (users, roles, history, Git credentials)
 ├── workspace/          # one dir per build: clone, .venv, and the compiled output
+│   └── .caches/        # caches of isolated builds, one dir per project (size-capped)
 ├── docker_images/      # exported Docker images, as <task-id>.tar.gz
 ├── build_records/      # one dir per build: SHA256SUMS, manifest.json, sbom.cdx.json
 ├── uv-cache/           # packages uv downloaded (size-capped, safe to delete while no build runs)

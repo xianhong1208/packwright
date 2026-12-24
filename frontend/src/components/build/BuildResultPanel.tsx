@@ -160,6 +160,14 @@ export default function BuildResultPanel({ result, taskId, live = false }: {
       {taskId && <BuildRelease taskId={taskId} live={live} />}
       {taskId && result.image && <BuildImage taskId={taskId} live={live} />}
 
+      {result.isolation && (
+        <p className="text-sm mb-4" style={{ color: 'var(--ink-muted)' }}>
+          {result.isolation.isolated
+            ? 'Isolated: ran as an account of its own.'
+            : <><span style={{ color: 'var(--color-signal-400)' }}>Not isolated.</span> {result.isolation.reason}</>}
+        </p>
+      )}
+
       {result.compile_cache && (
         <p className="text-sm mb-4" style={{ color: 'var(--ink-muted)' }}>
           Compile cache: reused {result.compile_cache.hits} of {result.compile_cache.hits + result.compile_cache.compiled} C files.

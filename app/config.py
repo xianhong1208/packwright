@@ -5,6 +5,7 @@ import os
 import shutil
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -244,6 +245,21 @@ class Settings(BaseSettings):
     # CA settings and tool configuration (app/services/build_env.py); list here
     # what else your builds read from the host.
     build_env_passthrough: str = ""
+
+    # === Build isolation (app/services/isolation.py) ===
+    # Run each Git build as its own unprivileged system account, so that its code
+    # cannot read the service's files or another build's. "auto": where the service
+    # may switch users, and as the service's account, with a warning, where it may
+    # not. "required": refuse a build that cannot be isolated, a build of a folder
+    # on this server among them. "off": never.
+    build_isolation: Literal["auto", "required", "off"] = "auto"
+    # The first of the MAX_CONCURRENT_BUILDS uids (and gids) builds run as. Nothing
+    # else on the host may use them: every process of such a uid is killed when its
+    # build ends. A second Packwright on the host needs a range of its own.
+    build_uid_start: int = 50000
+    # Size cap in GiB of the C compile caches of isolated builds, one per project,
+    # together. Uncapped (0) each is still held to ccache's own limit, 5 GiB.
+    compile_cache_max_gb: float = 5
 
     # === Compile cache ===
     # Nuitka's cache directory (NUITKA_CACHE_DIR), which holds the ccache store

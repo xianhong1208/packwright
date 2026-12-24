@@ -29,6 +29,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
   has with another image is not replaced. A project can also move `latest` along with its newest release. What is pushed
   is the image file the build kept, so no Docker login is stored and the host's images do not matter. Pushing never
   changes a build's status. Migration `c4e8a1d7f3b6` adds `image_targets`.
+- Each Git build runs as an unprivileged account of its own (#12). Its code can no longer read Packwright's `.env` and
+  database or another build's files, or signal the service, and nothing it starts outlives it. This works in the
+  Docker image and for a service that runs as root. Where it is not possible, builds run as before, and the log, the
+  Machine page and each build's page say so; `BUILD_ISOLATION=required` refuses them instead, and `off` switches isolation
+  off. Builds of a folder on the server are never isolated. Caches of isolated builds are kept per project, with
+  the same caps for all projects together and `COMPILE_CACHE_MAX_GB` (5) for compiled C files. `GET
+  /api/monitoring/isolation` gives the state. No migration.
 
 ### Changed
 - Builds use download caches of their own, `data/uv-cache` and `data/frontend-cache`, instead of the account's
@@ -38,6 +45,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this proje
   found" or "Docker image export not found".
 
 ### Upgrade notes
+- **Isolated builds do not read the service account's home** (#12): a login in `~/.npmrc`, `~/.netrc` or
+  `~/.config/uv/uv.toml` no longer reaches them, and the log names the files found there. Use `NPM_CONFIG_*`,
+  `BUILD_ENV_PASSTHROUGH` or the project's own files, or set `BUILD_ISOLATION=off`. The uids from 50000 on, as many
+  as `MAX_CONCURRENT_BUILDS`, must be unused on the host; `BUILD_UID_START` moves them.
+- **Under systemd as root, builds stay unisolated until every account can read the interpreters:** uv installs
+  them under `/root`. Set `UV_PYTHON_INSTALL_DIR=/opt/uv/python`, delete and create `.venv` and `.venv-py3*` again, and
+  restart. The Machine page lists what is missing.
+- **Where builds can be isolated, Packwright takes access for "other" accounts away from its own files:** `.env`, the
+  SQLite file, exported images, build records, caches and workspaces. A backup job that reads them needs the service's
+  account or group.
 - **Artifacts beyond the newest 10 of a project are deleted** about a minute after the first start, also ones less
   than 7 days old (30 for Docker images), and cannot be restored. To keep more, set `ARTIFACTS_KEEP_PER_PROJECT`
   before starting the new version; `0` keeps the old behaviour. In turn, the newest 10 no longer expire, so a server

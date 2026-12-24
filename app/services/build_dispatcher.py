@@ -4,13 +4,14 @@ import asyncio
 import contextlib
 import os
 import shutil
+import signal
 import time
 from pathlib import Path
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.schemas.task import BuildConfig, TaskStatus, ProjectType, SourceType
-from app.services import download_caches, image_push, notifications, releases
+from app.services import download_caches, image_push, isolation, notifications, releases
 from app.services.build_records import discard as discard_records
 from app.services.build_records import write_records
 from app.services.paths import safe_join
@@ -561,7 +562,17 @@ async def _prepare_venv(
         "LC_ALL": "C.UTF-8",
         "NO_COLOR": "1",  # disable ANSI output in uv logs
     }
-    if uv_cache := download_caches.uv_cache_dir():
+    if box := isolation.of(task_id):
+        bootstrap_env |= {
+            "UV_CACHE_DIR": str(box.caches / "uv"),
+            # An interpreter uv downloads stays with the project. The service's folder
+            # for them is not the build's to write in.
+            "UV_PYTHON_INSTALL_DIR": str(box.caches / "uv" / "python"),
+            # Not hard links: a later build of the project could then change files in
+            # the output of an earlier one, by way of the cache.
+            "UV_LINK_MODE": "copy",
+        }
+    elif uv_cache := download_caches.uv_cache_dir():
         bootstrap_env["UV_CACHE_DIR"] = str(uv_cache)
         # Ensure cache dir exists; uv would create it but we want a clear
         # error immediately if the path is broken.
@@ -580,23 +591,27 @@ async def _prepare_venv(
         """Run a single subprocess step, stream result to task log, raise on failure."""
         await task_manager.append_log(task_id, f"→ {description}")
         try:
-            proc = await _spawn(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=str(project_path),
-                env=bootstrap_env,
-            )
-            try:
-                stdout_bytes, stderr_bytes = await asyncio.wait_for(
-                    proc.communicate(), timeout=timeout
+            async with isolation.step(task_id, cmd, cwd=project_path, env=bootstrap_env) as step:
+                proc = await _spawn(
+                    *step.command,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    cwd=step.cwd,
+                    env=step.env,
                 )
-            except asyncio.TimeoutError:
-                proc.kill()
-                await proc.wait()
-                raise RuntimeError(
-                    f"{description} timed out after {timeout:.0f}s"
-                )
+                try:
+                    stdout_bytes, stderr_bytes = await asyncio.wait_for(
+                        proc.communicate(), timeout=timeout
+                    )
+                except asyncio.TimeoutError:
+                    if step.uid is None:
+                        proc.kill()
+                    else:
+                        step.signal(proc.pid, signal.SIGKILL)
+                    await proc.wait()
+                    raise RuntimeError(
+                        f"{description} timed out after {timeout:.0f}s"
+                    )
         except FileNotFoundError as e:
             raise RuntimeError(f"uv binary not found: {e}") from e
 
@@ -684,7 +699,10 @@ async def _prepare_venv(
         )
 
 
-async def _prepare_git_workspace(task_id: str, config: BuildConfig, commit: str | None = None) -> BuildConfig:
+async def _prepare_git_workspace(
+    task_id: str, config: BuildConfig, commit: str | None = None,
+    sandboxes: contextlib.AsyncExitStack | None = None,
+) -> BuildConfig:
     """Clone the git repo into a fresh per-task workspace and return a
     derived BuildConfig whose ``project_path`` points at that workspace.
 
@@ -696,6 +714,10 @@ async def _prepare_git_workspace(task_id: str, config: BuildConfig, commit: str 
     The build is of one exact commit: ``commit`` when the build was created for
     it (a pushed commit), otherwise where the ref points right now. It is
     recorded on the build (history.commit_sha) before the checkout.
+
+    With ``sandboxes``, everything after the clone runs as an account of the
+    build's own (isolation.py), until the caller closes the stack. The clone does
+    not: it holds the Git credential and runs no code of the repository.
     """
     from app.config import get_settings
     from app.database import async_session
@@ -758,6 +780,12 @@ async def _prepare_git_workspace(task_id: str, config: BuildConfig, commit: str 
             "Update it under Git credentials.",
         )
     await task_manager.append_log(task_id, f"Clone completed: {target}")
+    if sandboxes is not None:
+        task = await task_manager.get_task(task_id)
+        box = await sandboxes.enter_async_context(
+            isolation.sandbox(task_id, target, task.project_id if task else None)
+        )
+        await task_manager.append_log(task_id, f"Isolated: this build runs as its own account (uid {box.uid})")
 
     # packwright.toml, read from the commit just checked out. Before the venv
     # bootstrap: the file may name the Python version and dependency groups.
@@ -863,6 +891,29 @@ async def _fail_config(task_id: str, error) -> None:
     notifications.notify_build_soon(task_id)
 
 
+async def _fail_isolation(task_id: str, error: Exception) -> None:
+    """Fail a build that must be isolated and cannot be, or whose files could not be taken back."""
+    from app.database import async_session
+
+    await task_manager.append_log(task_id, f"✗ {error}")
+    report = {
+        "diagnosis": [{
+            "problem": "This build could not be isolated",
+            "suggestion": (
+                "An administrator finds on the Machine page why builds cannot be isolated here. With "
+                "BUILD_ISOLATION=required, a project has to be built from Git, not from a folder on the server."
+            ),
+            "evidence": str(error),
+        }],
+        "error_lines": [str(error)],
+    }
+    async with async_session() as db:
+        await task_manager.update_task(task_id, "status", TaskStatus.FAILED, db)
+        await task_manager.update_task(task_id, "status_msg", str(error))
+        await task_manager.merge_result(task_id, report, db)
+    notifications.notify_build_soon(task_id)
+
+
 async def start_build_task(task_id: str, config: BuildConfig, commit: str | None = None) -> None:
     """Start a build task in the background.
 
@@ -913,43 +964,23 @@ async def _run_in_slot(
 
         await task_manager.append_log(task_id, "Build slot acquired!")
 
-        from app.services.packwright_toml import ConfigFileError
-
-        effective_config = config
-        if config.source_type == SourceType.GIT:
-            try:
-                effective_config = await _prepare_git_workspace(task_id, config, commit)
-            except ConfigFileError as e:
-                await _fail_config(task_id, e)
-                return
-            except Exception as e:
-                async with async_session() as db:
-                    await task_manager.update_task(task_id, "status", TaskStatus.FAILED, db)
-                    await task_manager.update_task(
-                        task_id, "status_msg", f"Clone failed: {e!s}"
-                    )
-                notifications.notify_build_soon(task_id)
-                return
-
-            # Clone + venv bootstrap can take many minutes — re-check cancel
-            # before committing a build slot's worth of CPU to compilation.
-            if await _is_cancelled():
-                await task_manager.append_log(
-                    task_id, "Task was cancelled during clone/bootstrap — build skipped"
+        try:
+            plan = await isolation.plan(config.source_type)
+            if not plan.isolated:
+                await task_manager.append_log(task_id, f"⚠ Not isolated: {plan.reason}")
+            # Closed before the clean-up below: from there on nothing of the project runs.
+            async with contextlib.AsyncExitStack() as sandboxes:
+                built = await _prepare_and_build(
+                    task_id, config, _is_cancelled, commit, sandboxes if plan.isolated else None
                 )
-                return
-
-        else:
-            try:
-                effective_config = await _config_stage(task_id, config, Path(config.project_path))
-            except ConfigFileError as e:
-                await _fail_config(task_id, e)
-                return
-
-        started = time.monotonic()
-        async with async_session() as db:
-            await dispatch_build(task_id, effective_config, db)
-        await _record_duration(task_id, time.monotonic() - started)
+        except isolation.IsolationError as e:
+            await _fail_isolation(task_id, e)
+            return
+        if built is None:
+            return
+        effective_config, seconds = built
+        await _record_duration(task_id, seconds)
+        await _record_isolation(task_id, plan)
         finished = await task_manager.get_task(task_id)
         if finished is None or finished.status != TaskStatus.COMPLETED:
             discard_records(task_id)  # at most three small working files
@@ -1001,6 +1032,65 @@ async def _run_in_slot(
         await releases.publish_tag_build(task_id)
         await image_push.push_tag_build(task_id)
         await _trim_artifacts(task_id)
+
+
+async def _prepare_and_build(
+    task_id: str, config: BuildConfig, _is_cancelled, commit: str | None,
+    sandboxes: contextlib.AsyncExitStack | None,
+) -> tuple[BuildConfig, float] | None:
+    """Fetch the source and build it: the settings it was built with, and the seconds the
+    build took. None when it ended before the build itself, which has been reported."""
+    from app.database import async_session
+    from app.services.packwright_toml import ConfigFileError
+
+    effective_config = config
+    if config.source_type == SourceType.GIT:
+        try:
+            effective_config = await _prepare_git_workspace(task_id, config, commit, sandboxes)
+        except ConfigFileError as e:
+            await _fail_config(task_id, e)
+            return None
+        except isolation.IsolationError:
+            raise
+        except Exception as e:
+            async with async_session() as db:
+                await task_manager.update_task(task_id, "status", TaskStatus.FAILED, db)
+                await task_manager.update_task(
+                    task_id, "status_msg", f"Clone failed: {e!s}"
+                )
+            notifications.notify_build_soon(task_id)
+            return None
+
+        # Clone + venv bootstrap can take many minutes — re-check cancel
+        # before committing a build slot's worth of CPU to compilation.
+        if await _is_cancelled():
+            await task_manager.append_log(
+                task_id, "Task was cancelled during clone/bootstrap — build skipped"
+            )
+            return None
+
+    else:
+        try:
+            effective_config = await _config_stage(task_id, config, Path(config.project_path))
+        except ConfigFileError as e:
+            await _fail_config(task_id, e)
+            return None
+
+    started = time.monotonic()
+    async with async_session() as db:
+        await dispatch_build(task_id, effective_config, db)
+    return effective_config, time.monotonic() - started
+
+
+async def _record_isolation(task_id: str, plan: isolation.Plan) -> None:
+    """Say on the build's page whether it was isolated. After the build: the workers
+    replace the result while they run."""
+    from app.database import async_session
+
+    async with async_session() as db:
+        await task_manager.merge_result(
+            task_id, {"isolation": {"isolated": plan.isolated, "reason": plan.reason}}, db
+        )
 
 
 async def _trim_artifacts(task_id: str) -> None:

@@ -440,6 +440,8 @@ def stage(mocker):
     async def set_stage(tid, name):
         calls.updates["stage"] = name
 
+    mocker.patch.object(build_dispatcher.isolation, "plan", mocker.AsyncMock(
+        return_value=build_dispatcher.isolation.Plan(False, "a test")))
     mocker.patch.object(tm, "set_stage", side_effect=set_stage)
     mocker.patch.object(tm, "get_logs", mocker.AsyncMock(return_value=[]))
     mocker.patch.object(tm, "get_task", mocker.AsyncMock(

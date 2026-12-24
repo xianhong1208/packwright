@@ -92,6 +92,12 @@ def build_environment(base: Mapping[str, str], cache_dir_setting: str) -> dict[s
     return env
 
 
+def isolated_environment(base: Mapping[str, str], cache_dir: Path) -> dict[str, str]:
+    """The same for an isolated build, whose cache is its project's own whatever the host set."""
+    ours = {"NUITKA_CACHE_DIR", "NUITKA_CACHE_DIR_CCACHE", "CCACHE_DIR"}
+    return {name: value for name, value in base.items() if name not in ours} | {"NUITKA_CACHE_DIR": str(cache_dir)}
+
+
 def parse_build_summary(lines: Iterable[str]) -> dict[str, int] | None:
     """Count the C files Nuitka took from the cache and the ones it compiled.
 

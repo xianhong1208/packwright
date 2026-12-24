@@ -6,6 +6,7 @@ import api from '../api/client'
 import { getErrorDetail } from '../utils/errors'
 import type { SystemStats } from '../api/types'
 import { formatBytes } from '../utils/bytes'
+import BuildIsolation from './machine/BuildIsolation'
 import CompileCache from './machine/CompileCache'
 import { advanceSamples, EMPTY_SAMPLES, type Samples } from './monitoringSamples'
 import { heatColor } from './dashboard/bench'
@@ -128,6 +129,7 @@ export default function MonitoringPage() {
         </div>
       </section>
 
+      <BuildIsolation />
       <CompileCache />
 
       {stats.gpus.length > 0 && (

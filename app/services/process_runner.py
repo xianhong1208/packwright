@@ -19,6 +19,7 @@ when the step ends. A step of a task that is already cancelled is not started.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import pty
 import signal
@@ -27,6 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.schemas.task import TaskStatus
+from app.services import isolation
 from app.services.task_manager import task_manager
 from app.services.terminal_output import TerminalLineBuffer
 
@@ -36,8 +38,9 @@ OutputHandler = Callable[[list[str], str | None], Awaitable[None]]
 class ProcessGroup:
     """What the task manager holds for a running step: signals reach the whole tree."""
 
-    def __init__(self, process: asyncio.subprocess.Process) -> None:
+    def __init__(self, process: asyncio.subprocess.Process, step: isolation.Step) -> None:
         self._process = process
+        self._step = step
         self.pid = process.pid
 
     @property
@@ -45,10 +48,7 @@ class ProcessGroup:
         return self._process.returncode
 
     def send_signal(self, sig: int) -> None:
-        try:
-            os.killpg(self.pid, sig)
-        except ProcessLookupError:
-            pass  # the whole group is already gone
+        self._step.signal(self.pid, sig)  # nothing happens when the group is already gone
 
     def terminate(self) -> None:
         self.send_signal(signal.SIGTERM)
@@ -84,6 +84,7 @@ async def run_step(
     env: dict[str, str] | None = None,
     timeout: float | None = None,
     on_output: OutputHandler | None = None,
+    project_code: bool = False,
 ) -> StepResult:
     """Run ``cmd`` on a PTY in its own process group and stream its output.
 
@@ -91,6 +92,10 @@ async def run_step(
     frame being redrawn in place (for progress only); by default lines go to the
     task log. The group is registered with the task manager while it runs, so
     Cancel stops all of it.
+
+    ``project_code`` says that the command runs code of the project being built, so
+    it is started as the build's own account (isolation.py). Leave it out for tools
+    the service runs for itself, such as the docker CLI.
     """
     if await is_cancelled(task_id):
         await task_manager.append_log(task_id, f"Skipped (build cancelled): {' '.join(cmd)}")
@@ -103,17 +108,32 @@ async def run_step(
     handle_output = on_output or log_lines
     master_fd, slave_fd = pty.openpty()
     try:
-        process = await asyncio.create_subprocess_exec(
-            *cmd, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
-            cwd=str(cwd), env=env, start_new_session=True,
-        )
-    except BaseException:
-        os.close(master_fd)
-        raise
+        if project_code:
+            around = isolation.step(task_id, cmd, cwd=cwd, env=env, terminal=os.ttyname(slave_fd))
+        else:
+            around = contextlib.nullcontext(isolation.Step(cmd, str(cwd), env, None))
+        async with around as step:
+            returncode, timed_out = await _run_on_pty(task_id, step, master_fd, slave_fd, timeout, handle_output)
     finally:
+        os.close(master_fd)
         os.close(slave_fd)
+    if timed_out:
+        await task_manager.append_log(
+            task_id, f"Error: command timed out after {timeout:.0f}s and was stopped: {' '.join(cmd)}"
+        )
+    return StepResult(returncode, timed_out=timed_out, cancelled=await is_cancelled(task_id))
 
-    group = ProcessGroup(process)
+
+async def _run_on_pty(
+    task_id: str, step: isolation.Step, master_fd: int, slave_fd: int, timeout: float | None,
+    handle_output: OutputHandler,
+) -> tuple[int, bool]:
+    """Start the step and follow it to its end: its exit status, and whether it timed out."""
+    process = await asyncio.create_subprocess_exec(
+        *step.command, stdin=slave_fd, stdout=slave_fd, stderr=slave_fd,
+        cwd=step.cwd, env=step.env, start_new_session=True,
+    )
+    group = ProcessGroup(process, step)
     await task_manager.set_process(task_id, group)
     os.set_blocking(master_fd, False)
     terminal = TerminalLineBuffer()
@@ -148,7 +168,6 @@ async def run_step(
         # straggling compiler) dies with it — including when this coroutine is
         # cancelled or the output handler raises.
         group.kill()
-        os.close(master_fd)
         # Reap the leader on every path (an exception skips the wait above),
         # or it stays a zombie holding the group.
         try:
@@ -156,9 +175,4 @@ async def run_step(
         except (asyncio.TimeoutError, ProcessLookupError):
             pass
         await task_manager.set_process(task_id, None)
-
-    if timed_out:
-        await task_manager.append_log(
-            task_id, f"Error: command timed out after {timeout:.0f}s and was stopped: {' '.join(cmd)}"
-        )
-    return StepResult(returncode, timed_out=timed_out, cancelled=await is_cancelled(task_id))
+    return returncode, timed_out

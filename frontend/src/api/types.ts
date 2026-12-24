@@ -291,6 +291,8 @@ export interface BuildResult {
   failed_stage?: string | null
   /** C files Nuitka took from ccache vs. compiled; absent without ccache. */
   compile_cache?: { hits: number; compiled: number } | null
+  /** Whether the build ran as an account of its own; absent on builds from before that existed. */
+  isolation?: { isolated: boolean; reason: string | null } | null
   /** The Docker image a Docker build produced. */
   image?: ImageInfo | null
   /** Docker builds: the ports the program listened on against the exposed one. */
@@ -324,6 +326,14 @@ export interface ImageInfo {
   run_command?: string
   volumes?: string[]
   user?: string
+}
+
+/** GET /monitoring/isolation. The problems and notices are empty for people who are not administrators. */
+export interface IsolationStatus {
+  mode: 'auto' | 'required' | 'off'
+  available: boolean
+  problems: string[]
+  notices: string[]
 }
 
 /** GET /monitoring/compile-cache: the ccache store Nuitka builds use. */

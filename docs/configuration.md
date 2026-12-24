@@ -59,6 +59,45 @@ configured.
 | `FINISHED_TASK_RETENTION_MINUTES` | `60` | Minutes a finished (completed, failed or cancelled) task stays in the in-memory live-task list, with its log buffer, before it is evicted. Build history in the database is not affected; this only bounds memory use. |
 | `MAX_CONCURRENT_BUILDS` | `3` | How many builds run at the same time. Further submissions wait in the queue ("Queued — waiting for build slot") until a slot frees. Each build can saturate several CPU cores, so size this to the machine. |
 
+## Build isolation
+
+A build runs code of the project it builds: package scripts, `setup.py`, the program itself in the smoke
+test. Each Git build runs that code as an unprivileged system account of its own, with a home and temporary
+folder that are deleted when it ends. It cannot open Packwright's `.env`, database, exported images or build
+records, or another build's files, and every process it leaves behind is stopped. Cloning, `docker build` and
+packing the output stay with the service. Links in the source or the output that lead out of the build's
+folder are removed, and the build's log names them.
+
+| Variable | Default | Description |
+|---|---|---|
+| `BUILD_ISOLATION` | `auto` | `auto`: isolate builds where this server can, and build as the service's account, with a warning, where it cannot. `required`: refuse a build that cannot be isolated. `off`: build as the service's account. |
+| `BUILD_UID_START` | `50000` | The first uid (and gid) builds run as; `MAX_CONCURRENT_BUILDS` of them are used. **Nothing else on the host may use them**: all processes of the uid are killed when its build ends. A second Packwright on the same host needs another range. They need no entry in `/etc/passwd`, but some tools fail for an account without a name (`os.userInfo()` in Node); the Docker image has names for the first 16. |
+| `COMPILE_CACHE_MAX_GB` | `5` | Cap in GiB of the C compile caches of isolated builds, all projects together. `0` = no cap. |
+
+The **Machine** page shows whether builds are isolated and, to administrators, what stands in the way. Packwright
+tries it before each build: as a build account, it starts the tools and tries to open its own files. To isolate builds,
+
+- the service runs as root, or from the Docker image. A container started with `no-new-privileges`, without the
+  `SETUID`, `SETGID` or `CHOWN` capability, or as another user cannot isolate builds;
+- the build tools (uv, Node, the `.venv-py3*` toolchains and the Python they link to) are readable by every account.
+  uv puts Python under the home of whoever installs it, which is closed to others for root: set
+  `UV_PYTHON_INSTALL_DIR=/opt/uv/python` when creating `.venv` and `.venv-py3*`, and for the service;
+- every folder above `GIT_WORKSPACE_DIR` can be entered by every account (`chmod o+x`).
+
+What changes for an isolated build:
+
+- **It does not read configuration in the service account's home**, such as `~/.npmrc`, `~/.netrc` or
+  `~/.config/uv/uv.toml`. Give builds a private registry with `NPM_CONFIG_*` or `BUILD_ENV_PASSTHROUGH`, or in the
+  project.
+- **Caches are kept per project**, in `GIT_WORKSPACE_DIR/.caches`, so that no project can read or change what another
+  one uses. The first build of each project downloads and compiles everything. `UV_CACHE_MAX_GB`,
+  `FRONTEND_CACHE_MAX_GB` and `COMPILE_CACHE_MAX_GB` each cap all projects together; over the cap, the caches of the
+  projects built longest ago are deleted. One build at a time uses a project's caches: another build of the same project
+  that runs meanwhile starts without.
+
+**Builds of a folder on this server** (`LOCAL_SOURCE_ROOTS`) run as the service's account, since the files belong to
+someone else, and `required` refuses them.
+
 ## Compile cache
 
 Nuitka compiles every module it includes into C and runs the C compiler on each file. When
@@ -80,6 +119,8 @@ ccache caps its store at 5 GiB by default and evicts the oldest files itself. Ch
 on `PATH`.
 
 ## Download caches
+
+This section is about builds that are not [isolated](#build-isolation); an isolated build uses caches of its project.
 
 uv and the frontend tools (npm, yarn, pnpm, bun) keep every package they download, and none of them limits how much. Packwright
 gives them cache directories of their own and keeps those under a cap. A minute after the start and then every

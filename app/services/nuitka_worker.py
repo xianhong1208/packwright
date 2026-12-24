@@ -27,8 +27,8 @@ from app.schemas.task import BuildConfig, PackMode
 from app.services.source_guard import SourceGuard
 from app.services.task_manager import task_manager
 from app.services.process_runner import run_step
-from app.services import build_records, compile_cache, nuitka_toolchain
-from app.services.ports import Listener, group_listeners, port_check
+from app.services import build_records, compile_cache, isolation, nuitka_toolchain
+from app.services.ports import Listener, group_listeners, port_check, user_listeners
 from app.services.build_env import build_environment
 
 settings = get_settings()
@@ -818,12 +818,6 @@ def _looks_like_gpu_failure(low: str) -> bool:
 _SMOKE_WINDOW = 10.0
 
 
-def _signal_group(pid: int, sig: int) -> None:
-    """Signal the smoke-tested binary's process group, if anything is left in it."""
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, sig)
-
-
 def _tree_state(root: Path) -> dict[str, tuple[int, int] | None]:
     """Every path under root (relative), with (size, mtime_ns) for files and None
     for directories. Symlinks are listed, never followed."""
@@ -1043,13 +1037,19 @@ def classify_exit(ret: int, full: str) -> dict[str, Any]:
     }
 
 
-async def _wait_watching_ports(proc: asyncio.subprocess.Process, window: float, seen: set[Listener]) -> int:
+async def _wait_watching_ports(
+    proc: asyncio.subprocess.Process, window: float, seen: set[Listener], uid: int | None = None
+) -> int:
     """proc.wait() with a timeout of `window`, noting every port the process
-    group listens on meanwhile (a service may bind seconds after it starts).
+    group listens on meanwhile (a service may bind seconds after it starts); of an
+    isolated build, every port of its account, whose processes the service cannot look into.
     Raises asyncio.TimeoutError when the window passes, like wait_for."""
     deadline = time.monotonic() + window
     while True:
-        seen.update(await asyncio.to_thread(group_listeners, proc.pid))
+        if uid is None:
+            seen.update(await asyncio.to_thread(group_listeners, proc.pid))
+        else:
+            seen.update(await asyncio.to_thread(user_listeners, uid))
         left = deadline - time.monotonic()
         if left <= 0:
             raise asyncio.TimeoutError
@@ -1120,13 +1120,19 @@ async def _run_smoke_test(
             "detail": f"Binary not found for verification: {binary}",
             "exit_code": None,
         }
+    async with isolation.step(task_id, [str(binary)], cwd=cwd, env=_build_smoke_env(extra_env)) as step:
+        return await _watch_program(step, listeners if listeners is not None else set())
+
+
+async def _watch_program(step: isolation.Step, listeners: set[Listener]) -> dict[str, Any]:
+    """Start the program and give the verdict on it; nothing of it is left running."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            str(binary),
+            *step.command,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
-            cwd=str(cwd),
-            env=_build_smoke_env(extra_env),
+            cwd=step.cwd,
+            env=step.env,
             # Its own process group, so stopping it stops what it started: a
             # onefile binary is a launcher whose child is the real program.
             start_new_session=True,
@@ -1135,7 +1141,7 @@ async def _run_smoke_test(
         return {"status": "fail", "detail": f"Failed to launch binary: {e}", "exit_code": None}
 
     try:
-        ret = await _wait_watching_ports(proc, _SMOKE_WINDOW, listeners if listeners is not None else set())
+        ret = await _wait_watching_ports(proc, _SMOKE_WINDOW, listeners, step.uid)
         output = b""
         if proc.stdout:
             try:
@@ -1147,11 +1153,11 @@ async def _run_smoke_test(
         full = output.decode("utf-8", errors="replace")
         return classify_exit(ret, full)
     except asyncio.TimeoutError:
-        _signal_group(proc.pid, signal.SIGTERM)
+        step.signal(proc.pid, signal.SIGTERM)
         try:
             await asyncio.wait_for(proc.wait(), timeout=5)
         except asyncio.TimeoutError:
-            _signal_group(proc.pid, signal.SIGKILL)
+            step.signal(proc.pid, signal.SIGKILL)
             await proc.wait()
         return {
             "status": "pass",
@@ -1162,7 +1168,7 @@ async def _run_smoke_test(
         # Whatever the binary started goes with it. Stopping only the launcher
         # left every service built here running on the build host, holding its
         # port, until someone killed it by hand.
-        _signal_group(proc.pid, signal.SIGKILL)
+        step.signal(proc.pid, signal.SIGKILL)
 
 
 @dataclass
@@ -1433,6 +1439,7 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
     )
 
     guard = SourceGuard(task_id)  # puts the entry point back however the build ends
+    box = isolation.of(task_id)
     entry_point = None
     start_ts = time.monotonic()
     build_result: dict[str, Any] = {"preflight": []}
@@ -1543,7 +1550,8 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
             # Never in Packwright's own environment: Nuitka would compile its packages in.
             cache_env = compile_cache.build_environment(build_environment(), settings.nuitka_cache_dir)
             nuitka_python = await asyncio.to_thread(
-                nuitka_toolchain.isolated_python, compile_cache.nuitka_cache_dir(cache_env)
+                nuitka_toolchain.isolated_python,
+                isolation.toolchain_root() if box else compile_cache.nuitka_cache_dir(cache_env),
             )
             await task_manager.append_log(task_id, f"Running Nuitka in an environment of its own: {nuitka_python}")
 
@@ -1660,7 +1668,11 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
         external = config.pack_mode == PackMode.EXTERNAL
         # A VERSION file to embed, written outside the project: the source tree is
         # the user's, and SourceGuard restores what it touches.
-        version_dir = Path(tempfile.mkdtemp(prefix="packwright-version-")) if config.version else None
+        version_dir = (
+            Path(tempfile.mkdtemp(prefix="packwright-version-", dir=box.folder if box else None))
+            if config.version else None
+        )
+        sbom_report = box.folder / "nuitka-report.xml" if box else build_records.report_path(task_id)
         if version_dir is not None:
             (version_dir / "VERSION").write_text(config.version + "\n", encoding="utf-8")
         project_packages = get_installed_packages(project_path / ".venv")
@@ -1678,7 +1690,7 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
             installed_packages=project_packages if external else [],
             toolchain_only=[p for p in nuitka_toolchain.TOOLCHAIN_PACKAGES if p not in project_packages],
             version_file=version_dir / "VERSION" if version_dir is not None else None,
-            sbom_report=build_records.report_path(task_id),
+            sbom_report=sbom_report,
         )
         for line in plan.log:
             await task_manager.append_log(task_id, line)
@@ -1692,7 +1704,10 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
         await task_manager.append_log(task_id, f"Command: {' '.join(nuitka_cmd)}")
 
         # Build environment for Nuitka process
-        nuitka_env = compile_cache.build_environment(build_environment(), settings.nuitka_cache_dir)
+        if box:
+            nuitka_env = compile_cache.isolated_environment(build_environment(), box.caches / "compile")
+        else:
+            nuitka_env = compile_cache.build_environment(build_environment(), settings.nuitka_cache_dir)
         nuitka_env["TERM"] = "xterm-256color"
         ccache = compile_cache.ccache_binary(nuitka_env)
         if ccache:
@@ -1743,7 +1758,9 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
         # On a PTY (Nuitka draws progress only for a TTY), in its own process
         # group: Cancel has to stop scons and every gcc it started, not just
         # the Nuitka process at the top.
-        step = await run_step(task_id, nuitka_cmd, cwd=project_path, env=nuitka_env, on_output=consume)
+        step = await run_step(
+            task_id, nuitka_cmd, cwd=project_path, env=nuitka_env, on_output=consume, project_code=True
+        )
         ret_code = -1 if step.returncode is None else step.returncode
         cache_summary = compile_cache.parse_build_summary(cache_lines)
         if cache_summary is not None:
@@ -1765,8 +1782,9 @@ async def run_nuitka_build(task_id: str, config: BuildConfig, db: AsyncSession) 
             entry_stem = entry_point.stem  # e.g., "main" from "main.py"
             dist_folder = output_dir / f"{entry_stem}.dist"
             build_records.note_toolchain(task_id, nuitka_python)
-            if report_file and report_file.exists():
-                shutil.copyfile(report_file, build_records.report_path(task_id))
+            report = report_file or sbom_report
+            if report != build_records.report_path(task_id) and report.exists():
+                shutil.copyfile(report, build_records.report_path(task_id))
 
             await task_manager.set_stage(task_id, "bundle")
             if config.version:

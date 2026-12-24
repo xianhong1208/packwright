@@ -9,6 +9,7 @@ files the test names, all of them under tmp_path.
 import asyncio
 import contextlib
 import os
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -284,7 +285,7 @@ async def test_tc_dlc_014_builds_go_on_after_a_sweep_that_failed():
 async def test_tc_dlc_015_each_tool_gets_its_own_cache(caches, tool, expected):
     """TC-DLC-015: the names each tool reads, and the host's own spelling of them does not win."""
     host = {"PATH": "/bin", "NPM_CONFIG_CACHE": "/host", "NPM_CONFIG_REGISTRY": "https://npm.example"}
-    env = download_caches.frontend_environment(tool, host)
+    env = download_caches.frontend_environment(tool, host, download_caches.frontend_cache_dir())
     assert env == {
         "PATH": "/bin", "NPM_CONFIG_REGISTRY": "https://npm.example",
         **{name: f"{caches.frontend}/{place}" for name, place in expected.items()},
@@ -293,7 +294,8 @@ async def test_tc_dlc_015_each_tool_gets_its_own_cache(caches, tool, expected):
 
 async def test_tc_dlc_016_a_hosts_yarn_cache_folder_is_not_passed_on(caches):
     """TC-DLC-016: YARN_CACHE_FOLDER would send Yarn 1 elsewhere and hide a cache Yarn 2+ has in the project."""
-    env = download_caches.frontend_environment(FrontendBuildTool.YARN, {"YARN_CACHE_FOLDER": "/host"})
+    env = download_caches.frontend_environment(
+        FrontendBuildTool.YARN, {"YARN_CACHE_FOLDER": "/host"}, download_caches.frontend_cache_dir())
     assert "YARN_CACHE_FOLDER" not in env
 
 
@@ -301,7 +303,8 @@ async def test_tc_dlc_017_an_empty_setting_leaves_the_tools_alone(caches):
     """TC-DLC-017: FRONTEND_CACHE_DIR= keeps what the host says."""
     caches.settings.frontend_cache_dir = ""
     host = {"NPM_CONFIG_CACHE": "/host"}
-    assert download_caches.frontend_environment(FrontendBuildTool.NPM, host) == host
+    root = download_caches.frontend_cache_dir()
+    assert download_caches.frontend_environment(FrontendBuildTool.NPM, host, root) == host
 
 
 async def test_tc_dlc_018_directories_are_absolute(caches, monkeypatch, tmp_path):
@@ -320,3 +323,48 @@ async def test_tc_dlc_019_the_frontend_build_runs_with_the_cache(caches, mocker,
     env = step.call_args.kwargs["env"]
     assert env["BUN_INSTALL_CACHE_DIR"] == f"{caches.frontend}/bun"
     assert env["CI"] == "true"
+
+
+@pytest.fixture
+def projects(caches, mocker, tmp_path):
+    """Caches of isolated builds of three projects, the first unused for longest; 9 is deleted."""
+    caches.settings.compile_cache_max_gb = 0
+    root = tmp_path / "ws" / ".caches"
+    mocker.patch.object(download_caches.isolation, "cache_root", return_value=root)
+    for age, project in ((300, "1"), (200, "2"), (100, "3"), (0, "9")):
+        for kind in ("uv", "compile"):
+            (root / project / kind).mkdir(parents=True)
+            (root / project / kind / "f").write_bytes(b"x" * MIB)
+        os.utime(root / project, (time.time() - age, time.time() - age))
+    rows = mocker.MagicMock()
+    rows.scalars.return_value = [1, 2, 3]
+    session = mocker.MagicMock()
+    session.return_value.__aenter__ = mocker.AsyncMock(
+        return_value=mocker.MagicMock(execute=mocker.AsyncMock(return_value=rows)))
+    session.return_value.__aexit__ = mocker.AsyncMock(return_value=False)
+    mocker.patch("app.database.async_session", session)
+    return root
+
+
+async def test_tc_dlc_024_the_longest_unused_projects_go_first(caches, projects):
+    """TC-DLC-024: the cap holds for all projects together; the kinds are counted apart, and
+    a deleted project's caches go whatever the size."""
+    caches.settings.uv_cache_max_gb = 2.5 * MIB / download_caches.GIB
+    assert await download_caches.sweep_project_caches() == ["9", "1/uv"]
+    assert (projects / "1/compile/f").exists() and (projects / "2/uv/f").exists() and not (projects / "9").exists()
+
+
+async def test_tc_dlc_025_a_cache_a_build_uses_stays(caches, projects):
+    """TC-DLC-025: the project whose build runs now is passed over for the next one."""
+    caches.settings.uv_cache_max_gb = 2.5 * MIB / download_caches.GIB
+    with download_caches.isolation.hold_cache("1"):
+        assert await download_caches.sweep_project_caches() == ["9", "2/uv"]
+
+
+async def test_tc_dlc_026_being_cleaned_is_not_being_used(caches, projects):
+    """TC-DLC-026: dropping one kind leaves the project's last use as it was, or it would
+    look freshly used in the next kind and the next sweep."""
+    before = (projects / "1").stat().st_mtime
+    caches.settings.uv_cache_max_gb = 2.5 * MIB / download_caches.GIB
+    await download_caches.sweep_project_caches()
+    assert (projects / "1").stat().st_mtime == before

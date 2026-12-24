@@ -42,6 +42,7 @@
 | `LOCAL_SOURCE_ROOTS` | *(空)* | 本機來源可讀取的絕對路徑前綴(CSV);留空則停用本機模式。 |
 | `UV_BIN` / `PRE_BUILD_PATH` | 自動 | uv 路徑與 subprocess PATH;留空自動偵測。 |
 | `BUILD_ENV_PASSTHROUGH` | *(空)* | 額外讓建置看得到的主機環境變數(CSV)。建置只拿得到基本變數、proxy/CA 設定與工具設定(`NPM_CONFIG_*`、`DOCKER_*` 等),拿不到服務自己的密鑰。 |
+| `BUILD_ISOLATION` | `auto` | 每個 Git 建置用獨立帳號執行,讀不到 Packwright 的檔案與其他建置;設 `required` 會拒絕無法隔離的建置([詳細說明](manual.zh-TW.md#建置隔離))。 |
 | `MAX_CONCURRENT_BUILDS` | `3` | 同時進行的建置數,其餘排隊。 |
 | `PUBLIC_URL` | *(空)* | 大家開啟 Packwright 用的網址;建置通知會用它附上建置頁面的連結。 |
 | `TRUSTED_PROXY_IPS` | *(空)* | 可信任 `X-Forwarded-For` 的代理 IP;留空最安全。 |
@@ -57,6 +58,7 @@ Packwright 所有狀態都寫在單一的 `data/` 目錄下。預設這些路徑
 data/
 ├── packwright.db       # SQLite 資料庫(使用者、角色、歷史、Git 憑證)
 ├── workspace/          # 每個建置一個目錄:clone、.venv、以及編譯產物
+│   └── .caches/        # 隔離建置的快取,每個專案一份(有大小上限)
 ├── docker_images/      # 匯出的 Docker image,檔名為 <task-id>.tar.gz
 ├── build_records/      # 每個建置一個目錄:SHA256SUMS、manifest.json、sbom.cdx.json
 ├── uv-cache/           # uv 下載的套件(有大小上限,沒有建置在跑時可以直接刪)

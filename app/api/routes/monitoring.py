@@ -1,5 +1,6 @@
 """System monitoring API routes."""
 
+import asyncio
 import os
 import sys
 from typing import Annotated
@@ -13,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.services import compile_cache
+from app.services import compile_cache, isolation
 from app.services.system_stats import get_sampler
 from app.models.task import Task
 from app.services.permission import (
@@ -43,6 +44,18 @@ async def get_compile_cache(
     how big it has grown. Read for the same environment a build runs with."""
     env = compile_cache.build_environment(os.environ, get_settings().nuitka_cache_dir)
     return await compile_cache.cache_status(env)
+
+
+@router.get("/isolation")
+async def get_isolation(
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> dict:
+    """Whether builds run as accounts of their own, and why not. The reasons name paths
+    on the server, so only those who manage it see them."""
+    status = await asyncio.to_thread(isolation.check)
+    manages = current_user.has_permission(PermissionCode.ROLE_MANAGE)
+    return {"mode": status.mode, "available": status.available,
+            "problems": status.problems if manages else [], "notices": status.notices if manages else []}
 
 
 def _collect_build_environment() -> dict:
