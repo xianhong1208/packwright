@@ -14,6 +14,7 @@ import tarfile
 import threading
 import time
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -199,8 +200,14 @@ def test_tc_int_142_publishing_by_hand_attaches_the_download_its_sum_and_the_sbo
     assert not (releases._scratch() / task_id).exists()
 
 
-def test_tc_int_143_a_docker_build_publishes_its_image_file(client, token, project, forge):
-    """TC-INT-143: the exported image as it is, not packed again."""
+@pytest.mark.parametrize("relative", [False, True])
+def test_tc_int_143_a_docker_build_publishes_its_image_file(client, token, project, forge, mocker, monkeypatch, relative):
+    """TC-INT-143: the exported image as it is, not packed again; also from a relative folder, which is the default."""
+    if relative:
+        images = Path(get_settings().docker_images_dir).resolve()
+        images.mkdir(parents=True, exist_ok=True)
+        monkeypatch.chdir(images.parent)
+        mocker.patch.object(get_settings(), "docker_images_dir", f"./{images.name}")
     _set(client, token, project.id)
     task_id = _finished(project, docker=True, docker_image_name="shop-api")
     _publish(client, token, task_id)
